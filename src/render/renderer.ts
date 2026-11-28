@@ -204,7 +204,7 @@ export class Renderer {
       const a = 0.35 * (gh.ttl / 0.25);
       if (playerTex) {
         const s = this.acquire("player", playerTex);
-        s.position.set(gh.x, gh.y); s.width = 52; s.height = 52; s.alpha = a; s.tint = PALETTE.player;
+        s.position.set(gh.x, gh.y); s.width = 64; s.height = 64; s.alpha = a; s.tint = PALETTE.player;
       } else {
         g.circle(gh.x, gh.y, 20).fill({ color: PALETTE.player, alpha: a });
       }
@@ -260,7 +260,7 @@ export class Renderer {
       if (p.downed) {
         if (playerTex) {
           const s = this.acquire("player", playerTex);
-          s.position.set(p.x, p.y); s.width = 52; s.height = 52; s.alpha = 0.7; s.tint = PALETTE.downed;
+          s.position.set(p.x, p.y); s.width = 64; s.height = 64; s.alpha = 0.7; s.tint = PALETTE.downed;
         } else {
           g.circle(p.x, p.y, PLAYER_RADIUS).fill({ color: PALETTE.downed, alpha: 0.7 });
         }
@@ -277,15 +277,19 @@ export class Renderer {
       const aimLen = Math.hypot(p.aimX, p.aimY);
       const aimAngle = aimLen > 0.001 ? Math.atan2(p.aimY, p.aimX) : 0;
       if (playerTex) {
+        // The chibi heroine is a front-facing sprite: she stays upright (with
+        // a gentle bob) and only her detached weapon tracks the aim — rotating
+        // a front-facing character to the aim angle reads as spinning, not aiming.
         const s = this.acquire("player", playerTex);
-        s.position.set(p.x, p.y); s.width = 52; s.height = 52; s.rotation = aimAngle;
+        const bob = Math.sin(state.tick / 7 + p.id * 2.1) * 1.6;
+        s.position.set(p.x, p.y + bob); s.width = 64; s.height = 64; s.rotation = 0;
         if (p.id === 0) s.tint = 0xffffff; else s.tint = color; // co-op partners keep their identity tint
         // Detached weapon sprite, riding ahead of the hero along the aim.
         const wKey = weaponKeyFor(p.tempWeaponId);
         const wTex = getSpriteTexture(wKey);
         if (wTex && aimLen > 0.001) {
           const w = this.acquire(wKey, wTex);
-          w.position.set(p.x + Math.cos(aimAngle) * 24, p.y + Math.sin(aimAngle) * 24);
+          w.position.set(p.x + Math.cos(aimAngle) * 30, p.y + Math.sin(aimAngle) * 30);
           w.width = 42; w.height = 21; w.rotation = aimAngle;
         }
       } else {
