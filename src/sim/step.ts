@@ -2,21 +2,16 @@ import { Rng } from "./rng.js";
 import { assertWorldInvariants } from "./invariants.js";
 import { computeFlowField, worldToTile } from "./flowField.js";
 import { stepPlayerMovement } from "./movement.js";
-import { spawnSwarmer, stepCombat, stepEnemies, stepFiring } from "./combat.js";
+import { stepCombat, stepEnemies, stepFiring } from "./combat.js";
 import { dropMultiplierTier, handleKillDrops, stepEconomy } from "./economy.js";
+import { buildWavePlan, stepWaveDirector } from "./waveDirector.js";
+import { loadArenaObstacles } from "../data/arenas.js";
 import {
   ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
   type InputFrame, type PlayerState, type SimEvent, type WorldState,
 } from "./types.js";
 
 export { PLAYER_SPEED } from "./movement.js";
-
-const SPAWN_INTERVAL_TICKS = 75;
-const MAX_ACTIVE_SWARMERS = 24;
-const GATES: ReadonlyArray<readonly [number, number]> = [
-  [60, 60], [ARENA_WIDTH - 60, 60], [60, ARENA_HEIGHT - 60], [ARENA_WIDTH - 60, ARENA_HEIGHT - 60],
-  [ARENA_WIDTH / 2, 60], [ARENA_WIDTH / 2, ARENA_HEIGHT - 60],
-];
 
 export function createWorld(seed: number, playerCount = 1): WorldState {
   const rng = new Rng(seed);
@@ -35,8 +30,11 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     shared: { gems: 0, keys: 0, score: 0, multiplierTier: 1, multiplierProgress: 0, totalGemsCollected: 0, totalKills: 0 },
     players, enemies: [], projectiles: [], pickups: [], nextEntityId: 1000,
     flowDistances: [], flowTick: -999,
+    obstacles: loadArenaObstacles(0),
+    wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
   };
-  state.flowDistances = computeFlowField(players.map((p) => worldToTile(p.x, p.y)));
+  state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
+  state.flowDistances = computeFlowField(players.map((p) => worldToTile(p.x, p.y)), state.obstacles);
   state.flowTick = 0;
   assertWorldInvariants(state);
   return state;
@@ -48,7 +46,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
 
   // Flow field at 10 Hz
   if (state.tick - state.flowTick >= 6) {
-    state.flowDistances = computeFlowField(state.players.map((p) => worldToTile(p.x, p.y)));
+    state.flowDistances = computeFlowField(state.players.map((p) => worldToTile(p.x, p.y)), state.obstacles);
     state.flowTick = state.tick;
   }
 
@@ -56,7 +54,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = input.players[i];
     if (!p || !inp) continue;
-    stepPlayerMovement(p, inp, events);
+    stepPlayerMovement(p, inp, events, state.obstacles);
   }
   stepFiring(state, input, rng, events);
 
@@ -71,11 +69,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     }
   }
 
-  // Spawner (deterministic via sim RNG)
-  if (state.tick > 0 && state.tick % SPAWN_INTERVAL_TICKS === 0 && state.enemies.length < MAX_ACTIVE_SWARMERS) {
-    const gate = GATES[rng.nextInt(GATES.length)];
-    if (gate) spawnSwarmer(state, gate[0] + rng.range(-30, 30), gate[1] + rng.range(-30, 30));
-  }
+  stepWaveDirector(state, rng, events);
 
   const eventsBeforeCombat = events.length;
   stepEnemies(state, events);
@@ -89,6 +83,17 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     if (ev.type === "ENEMY_KILLED") handleKillDrops(state, ev.x, ev.y, (n) => rng.nextInt(n), (a, b) => rng.range(a, b));
   }
   stepEconomy(state, events);
+  // Arena advance: vacuum finished (phase returned to combat) after a clear -> next arena layout + fresh plan
+  if (state.arenaClearedPending && state.phase === "combat") {
+    state.arenaClearedPending = false;
+    state.arenaIndex++;
+    state.arenaTimeTicks = 0;
+    state.obstacles = loadArenaObstacles(state.arenaIndex);
+    state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
+    state.wavePlanIndex = 0;
+    state.nextSpawnTick = state.tick + 90;
+    state.flowTick = -999;
+  }
 
   state.rngState = rng.state;
   state.tick++; state.arenaTimeTicks++;

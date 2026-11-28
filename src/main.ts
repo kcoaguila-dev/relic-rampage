@@ -1,6 +1,6 @@
 import { createWorld, hashWorld, stepWorld } from "./sim/step.js";
 import { toSnapshot } from "./sim/snapshot.js";
-import { grantTempWeapon, spawnSwarmer } from "./sim/combat.js";
+import { grantTempWeapon, spawnEnemy } from "./sim/combat.js";
 import { triggerLootVacuum } from "./sim/economy.js";
 import { FIXED_DT, type SimEvent, type WorldState } from "./sim/types.js";
 import { Renderer } from "./render/renderer.js";
@@ -33,7 +33,7 @@ async function boot(): Promise<void> {
     step: (n = 1) => { const all: SimEvent[] = []; for (let i = 0; i < n; i++) all.push(...stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)))); return all; },
     pause: () => { paused = true; }, resume: () => { paused = false; },
     dumpSnapshot: () => toSnapshot(state), hash: () => hashWorld(state),
-    spawnEnemy: (_kind, x, y) => { spawnSwarmer(state, x, y); },
+    spawnEnemy: (kind, x, y) => { spawnEnemy(state, kind || "swarmer", x, y); },
     grantWeapon: (weaponId) => grantTempWeapon(state, 0, weaponId, []),
     triggerVacuum: () => { triggerLootVacuum(state); },
   };

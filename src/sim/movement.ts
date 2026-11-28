@@ -9,7 +9,7 @@ export const DASH_BUFFER_TICKS = 6;   // 100ms input buffer
 export const DASH_RECHARGE_TICKS = 132; // 2.2s per charge
 export const MAX_DASH_CHARGES = 2;
 
-export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: SimEvent[]): void {
+export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: SimEvent[], obstacles: readonly { x: number; y: number; w: number; h: number }[] = []): void {
   // Aim
   const aimLen = Math.hypot(inp.aimX, inp.aimY);
   if (aimLen > 0.0001) { p.aimX = inp.aimX / aimLen; p.aimY = inp.aimY / aimLen; }
@@ -39,7 +39,7 @@ export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: Sim
   }
   p.x += p.vx * FIXED_DT; p.y += p.vy * FIXED_DT;
   // Dash passes through enemies (no enemy collision in sim) and low cover: only resolve cover when not dashing.
-  if (p.dashTicks === 0) { const [rx, ry] = resolveObstacleCollision(p.x, p.y, PLAYER_RADIUS); p.x = rx; p.y = ry; }
+  if (p.dashTicks === 0) { const [rx, ry] = resolveObstacleCollision(p.x, p.y, PLAYER_RADIUS, obstacles); p.x = rx; p.y = ry; }
   p.x = Math.min(ARENA_WIDTH - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, p.x));
   p.y = Math.min(ARENA_HEIGHT - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, p.y));
   if (p.iframeTicks > 0) p.iframeTicks--;

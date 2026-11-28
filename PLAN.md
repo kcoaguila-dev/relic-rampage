@@ -45,4 +45,5 @@ Juice: hitstop 20ms elite / 45ms nuke, hit flash #FFFFFF 60ms, trauma² camera s
 ## Status
 - Phase 0: implemented 2026-11-28 (commit d8ca840).
 - Phase 1: implemented 2026-11-28 — greybox slice playable (dash i-frames, rifle, spatial hash, flow field, swarmers, juice, synth).
-- Phase 2: implemented 2026-11-28 — gems/keys + magnet + loot vacuum, 5x multiplier (drop 1 tier on hit), base tier auto-scaling at gem thresholds, 4 battery temp weapons, nukes. Next: Phase 3 only after Kazuo reviews Phase 2.
+- Phase 2: implemented 2026-11-28 — gems/keys + magnet + loot vacuum, 5x multiplier (drop 1 tier on hit), base tier auto-scaling at gem thresholds, 4 battery temp weapons, nukes.
+- Phase 3: implemented 2026-11-28 — token-budget Wave Director + hazard caps + 90s soft enrage, 5 enemy archetypes (Swarmer/Runner/Spitter/ShieldBrute/Totem), 3 arenas with destructible cover feeding the flow field, arena-clear → vacuum → next arena. Soak: 36,000 ticks, 0 invariant violations, 2.6s on the dev VM (plan target <1s not yet met — perf pass candidate). Next: Phase 4 only after Kazuo reviews Phase 3.

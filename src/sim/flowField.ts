@@ -1,10 +1,10 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, TILE_SIZE } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, TILE_SIZE, type CoverState } from "./types.js";
 
 export const GRID_COLS = Math.ceil(ARENA_WIDTH / TILE_SIZE);   // 40
 export const GRID_ROWS = Math.ceil(ARENA_HEIGHT / TILE_SIZE);  // 23
 
 export interface Rect { x: number; y: number; w: number; h: number; }
-/** Destructible/indestructible cover for the Phase 1 arena (world units). Phase 3 makes these per-arena + destructible. */
+/** Default (arena 0) cover, kept for tests/back-compat. Live games use WorldState.obstacles. */
 export const ARENA_OBSTACLES: readonly Rect[] = [
   { x: 384, y: 240, w: 96, h: 240 },
   { x: 1440, y: 600, w: 96, h: 240 },
@@ -17,24 +17,26 @@ export function worldToTile(x: number, y: number): [number, number] {
   return [Math.min(GRID_COLS - 1, Math.max(0, Math.floor(x / TILE_SIZE))),
           Math.min(GRID_ROWS - 1, Math.max(0, Math.floor(y / TILE_SIZE)))];
 }
-export function isBlockedTile(tx: number, ty: number): boolean {
+export function isBlockedTile(tx: number, ty: number, obstacles: readonly Rect[] = ARENA_OBSTACLES): boolean {
   const cx = tx * TILE_SIZE + TILE_SIZE / 2, cy = ty * TILE_SIZE + TILE_SIZE / 2;
-  for (const o of ARENA_OBSTACLES) if (cx >= o.x && cx < o.x + o.w && cy >= o.y && cy < o.y + o.h) return true;
+  for (const o of obstacles) if (cx >= o.x && cx < o.x + o.w && cy >= o.y && cy < o.y + o.h) return true;
   return false;
 }
-export const BLOCKED: readonly boolean[] = (() => {
+export function computeBlocked(obstacles: readonly Rect[]): boolean[] {
   const out: boolean[] = [];
-  for (let ty = 0; ty < GRID_ROWS; ty++) for (let tx = 0; tx < GRID_COLS; tx++) out.push(isBlockedTile(tx, ty));
+  for (let ty = 0; ty < GRID_ROWS; ty++) for (let tx = 0; tx < GRID_COLS; tx++) out.push(isBlockedTile(tx, ty, obstacles));
   return out;
-})();
+}
+export const BLOCKED: readonly boolean[] = computeBlocked(ARENA_OBSTACLES);
 
 /** BFS distance field from target tiles. -1 = unreachable/blocked. */
-export function computeFlowField(targets: ReadonlyArray<readonly [number, number]>): number[] {
+export function computeFlowField(targets: ReadonlyArray<readonly [number, number]>, obstacles: readonly Rect[] = ARENA_OBSTACLES): number[] {
+  const blocked = computeBlocked(obstacles);
   const dist: number[] = new Array<number>(GRID_COLS * GRID_ROWS).fill(-1);
   const queue: number[] = [];
   for (const [tx, ty] of targets) {
     if (tx < 0 || ty < 0 || tx >= GRID_COLS || ty >= GRID_ROWS) continue;
-    const i = tileIndex(tx, ty); if (dist[i] === -1 && !BLOCKED[i]) { dist[i] = 0; queue.push(i); }
+    const i = tileIndex(tx, ty); if (dist[i] === -1 && !blocked[i]) { dist[i] = 0; queue.push(i); }
   }
   let head = 0;
   while (head < queue.length) {
@@ -44,13 +46,12 @@ export function computeFlowField(targets: ReadonlyArray<readonly [number, number
     for (const [nx, ny] of neighbours) {
       if (nx < 0 || ny < 0 || nx >= GRID_COLS || ny >= GRID_ROWS) continue;
       const ni = tileIndex(nx, ny);
-      if (dist[ni] === -1 && !BLOCKED[ni]) { dist[ni] = d; queue.push(ni); }
+      if (dist[ni] === -1 && !blocked[ni]) { dist[ni] = d; queue.push(ni); }
     }
   }
   return dist;
 }
 
-/** Steer from a world position toward the lowest-distance neighbour tile centre. */
 export function flowDirection(dist: readonly number[], x: number, y: number): [number, number] {
   const [tx, ty] = worldToTile(x, y);
   let best = dist[tileIndex(tx, ty)] ?? -1; let bx = tx, by = ty;
@@ -63,13 +64,12 @@ export function flowDirection(dist: readonly number[], x: number, y: number): [n
   const cx = bx * TILE_SIZE + TILE_SIZE / 2, cy = by * TILE_SIZE + TILE_SIZE / 2;
   const dx = cx - x, dy = cy - y; const len = Math.hypot(dx, dy);
   if (len < 0.001 || best === -1) return [0, 0];
-  // If already in the target tile, head straight to its centre.
   return [dx / len, dy / len];
 }
 
-export function resolveObstacleCollision(x: number, y: number, radius: number): [number, number] {
+export function resolveObstacleCollision(x: number, y: number, radius: number, obstacles: readonly Rect[] = ARENA_OBSTACLES): [number, number] {
   let nx = x, ny = y;
-  for (const o of ARENA_OBSTACLES) {
+  for (const o of obstacles) {
     const closestX = Math.min(o.x + o.w, Math.max(o.x, nx));
     const closestY = Math.min(o.y + o.h, Math.max(o.y, ny));
     const dx = nx - closestX, dy = ny - closestY; const d2 = dx * dx + dy * dy;
@@ -80,3 +80,5 @@ export function resolveObstacleCollision(x: number, y: number, radius: number): 
   }
   return [nx, ny];
 }
+
+export type { CoverState };

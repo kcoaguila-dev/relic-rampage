@@ -1,6 +1,5 @@
 import { Application, Container, Graphics } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, type SimEvent, type WorldState } from "../sim/types.js";
-import { ARENA_OBSTACLES } from "../sim/flowField.js";
 import { PALETTE } from "./palette.js";
 import { Camera } from "./camera.js";
 
@@ -48,7 +47,10 @@ export class Renderer {
     for (let x = 0; x <= ARENA_WIDTH; x += 48) { g.moveTo(x, 0); g.lineTo(x, ARENA_HEIGHT); }
     for (let y = 0; y <= ARENA_HEIGHT; y += 48) { g.moveTo(0, y); g.lineTo(ARENA_WIDTH, y); }
     g.stroke();
-    for (const o of ARENA_OBSTACLES) g.rect(o.x, o.y, o.w, o.h).fill(PALETTE.cover);
+    for (const o of state.obstacles) {
+      const alpha = o.destructible ? 0.45 + 0.55 * (o.hp / Math.max(1, o.maxHp)) : 1;
+      g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? PALETTE.cover : PALETTE.wall, alpha });
+    }
     g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({ width: 4, color: PALETTE.wall });
     // Dash ghost trail (render-side history)
     for (const p of state.players) if (p.iframeTicks > 0 && p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, ttl: 0.25 });
@@ -63,13 +65,16 @@ export class Renderer {
       else if (pk.kind === "nuke") g.circle(pk.x, pk.y, 10).fill(PALETTE.key).stroke({ width: 2, color: 0xffffff });
       else g.rect(pk.x - 10, pk.y - 10, 20, 20).fill(PALETTE.multiplier).stroke({ width: 2, color: 0xffffff });
     }
+    const kindColor: Record<string, number> = { swarmer: PALETTE.enemy, runner: 0xff6b60, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: 0xc2185b };
     for (const e of state.enemies) {
       const flash = e.hitFlashTicks > 0;
-      g.circle(e.x, e.y, 16).fill(flash ? 0xffffff : PALETTE.enemy);
-      if (e.hp < e.maxHp) g.rect(e.x - 16, e.y - 26, 32 * Math.max(0, e.hp / e.maxHp), 4).fill(PALETTE.enemy);
+      g.circle(e.x, e.y, e.radius).fill(flash ? 0xffffff : (kindColor[e.kind] ?? PALETTE.enemy));
+      if (e.shieldHp > 0) g.circle(e.x, e.y, e.radius + 5).stroke({ width: 3, color: 0x8ecbff });
+      if (e.hp < e.maxHp) g.rect(e.x - e.radius, e.y - e.radius - 10, e.radius * 2 * Math.max(0, e.hp / e.maxHp), 4).fill(PALETTE.enemy);
     }
     for (const pr of state.projectiles) {
       if (pr.lifeTicks <= 0) continue;
+      if (!pr.friendly) { g.circle(pr.x, pr.y, 6).fill(PALETTE.spitter); continue; }
       g.circle(pr.x, pr.y, 5).fill(PALETTE.player);
       g.circle(pr.x, pr.y, 2).fill(PALETTE.playerCore);
     }

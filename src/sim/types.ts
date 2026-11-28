@@ -32,7 +32,10 @@ export interface PlayerState {
 export interface EnemyState {
   id: number; kind: string; x: number; y: number; vx: number; vy: number; hp: number; maxHp: number; hitFlashTicks: number;
   attackCooldownTicks: number;
+  radius: number; speed: number; contactDamage: number;
+  shieldHp: number; maxShieldHp: number; shootCooldownTicks: number; spawnCooldownTicks: number;
 }
+export interface CoverState { x: number; y: number; w: number; h: number; destructible: boolean; hp: number; maxHp: number; }
 export interface ProjectileState {
   id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
   pierce: boolean; hitEnemyIds: number[];
@@ -50,6 +53,8 @@ export interface WorldState {
   players: PlayerState[]; enemies: EnemyState[]; projectiles: ProjectileState[]; pickups: PickupState[];
   nextEntityId: number;
   flowDistances: number[]; flowTick: number;
+  obstacles: CoverState[];
+  wavePlan: string[]; wavePlanIndex: number; nextSpawnTick: number; arenaClearedPending: boolean;
 }
 
 export type SimEvent =

@@ -17,7 +17,9 @@ export function assertWorldInvariants(state: WorldState): void {
     if (p.tempWeaponBattery < 0) fail(`player ${p.id} negative battery`);
     if (p.dashBufferTicks < 0 || p.dashTicks < 0 || p.fireCooldownTicks < 0) fail(`player ${p.id} negative dash/fire timer`);
   }
-  for (const e of state.enemies) { checkEntity(`enemy ${e.id}`, e.x, e.y); if (e.hp < 0) fail(`enemy ${e.id} negative hp`); }
+  for (const e of state.enemies) { checkEntity(`enemy ${e.id}`, e.x, e.y); if (e.hp < 0) fail(`enemy ${e.id} negative hp`); if (e.shieldHp < 0) fail(`enemy ${e.id} negative shield`); if (!Number.isFinite(e.speed) || !Number.isFinite(e.radius)) fail(`enemy ${e.id} non-finite stats`); }
+  for (const o of state.obstacles) { if (o.destructible && (o.hp <= 0 || o.hp > o.maxHp)) fail("destructible cover hp out of range"); }
+  if (state.wavePlanIndex < 0 || state.wavePlanIndex > state.wavePlan.length) fail("wavePlanIndex out of range");
   for (const pr of state.projectiles) { if (pr.lifeTicks === 0) continue; checkEntity(`projectile ${pr.id}`, pr.x, pr.y); if (pr.lifeTicks < 0) fail("projectile negative life"); }
   if (state.shared.gems < 0 || state.shared.keys < 0 || state.shared.score < 0 || state.shared.totalGemsCollected < 0 || state.shared.totalKills < 0) fail("negative economy");
   if (state.shared.multiplierTier < 1 || state.shared.multiplierTier > 5) fail("multiplierTier out of 1..5");
