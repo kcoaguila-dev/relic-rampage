@@ -43,7 +43,7 @@ export interface ProjectileState {
   id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
   pierce: boolean; hitEnemyIds: number[]; bouncesLeft: number;
 }
-export interface PickupState { id: number; kind: "gem" | "key" | "weapon" | "nuke"; x: number; y: number; value: number; weaponId: string | null; }
+export interface PickupState { id: number; kind: "gem" | "key" | "weapon" | "nuke" | "heart"; x: number; y: number; value: number; weaponId: string | null; }
 
 export interface SharedEconomy { gems: number; keys: number; score: number; multiplierTier: number; multiplierProgress: number; totalGemsCollected: number; totalKills: number; }
 
@@ -72,6 +72,7 @@ export type SimEvent =
   | { type: "PLAYER_HURT"; playerId: number }
   | { type: "NUKE_TRIGGERED"; playerId: number }
   | { type: "GEM_COLLECTED"; value: number }
+  | { type: "HEART_COLLECTED"; playerId: number; amount: number }
   | { type: "MULTIPLIER_UP"; tier: number }
   | { type: "MULTIPLIER_DOWN"; tier: number }
   | { type: "ARENA_CLEARED"; arenaIndex: number }

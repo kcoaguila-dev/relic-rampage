@@ -107,6 +107,7 @@ export class Renderer {
     }
     for (const pk of state.pickups) {
       if (pk.kind === "gem") g.circle(pk.x, pk.y, 7).fill(PALETTE.gem);
+      else if (pk.kind === "heart") { g.circle(pk.x, pk.y, 9).fill(0xff5d73); g.rect(pk.x - 2, pk.y - 6, 4, 12).fill(0xffffff); g.rect(pk.x - 6, pk.y - 2, 12, 4).fill(0xffffff); }
       else if (pk.kind === "key") g.circle(pk.x, pk.y, 8).fill(PALETTE.key);
       else if (pk.kind === "nuke") g.circle(pk.x, pk.y, 10).fill(PALETTE.key).stroke({ width: 2, color: 0xffffff });
       else g.rect(pk.x - 10, pk.y - 10, 20, 20).fill(PALETTE.multiplier).stroke({ width: 2, color: 0xffffff });

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld } from "../src/sim/step.js";
 import { spawnSwarmer, grantTempWeapon } from "../src/sim/combat.js";
-import { dropPickup, triggerLootVacuum } from "../src/sim/economy.js";
+import { dropPickup, handleKillDrops, stepEconomy, triggerLootVacuum } from "../src/sim/economy.js";
+import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame, type WorldState } from "../src/sim/types.js";
 
 function frame(tick: number, s: WorldState) { return emptyInputFrame(tick, s.players.length); }
@@ -120,5 +121,40 @@ describe("nukes & vacuum & drops", () => {
     for (let t = 0; t < 300 && s.phase === "loot_vacuum"; t++) stepWorld(s, frame(s.tick, s));
     expect(s.shared.gems).toBe(1);
     expect(s.phase).toBe("combat");
+  });
+});
+
+describe("hearts (sustain)", () => {
+  it("kills drop hearts at ~3% and a heart heals 30, banking at full HP", () => {
+    const s = createWorld(11, 1);
+    const rng = Rng.fromState(s.rngState);
+    let hearts = 0;
+    for (let i = 0; i < 1000; i++) { const before = s.pickups.length; handleKillDrops(s, 500, 500, (n: number) => rng.nextInt(n), (a: number, b: number) => rng.range(a, b)); hearts += s.pickups.slice(before).filter((pk) => pk.kind === "heart").length; }
+    s.rngState = rng.state;
+    expect(hearts).toBeGreaterThan(10); expect(hearts).toBeLessThan(60); // ~30 expected
+    // heal: hurt player, place heart on them, step economy
+    const p = s.players[0]; if (!p) throw new Error("p1");
+    s.pickups = s.pickups.filter((pk) => pk.kind !== "heart");
+    p.hp = 40; p.x = 500; p.y = 500;
+    dropPickup(s, "heart", 500, 500, 30);
+    stepEconomy(s, []);
+    expect(p.hp).toBe(70);
+    // bank: full HP player does not consume
+    p.hp = p.maxHp; dropPickup(s, "heart", 500, 500, 30);
+    stepEconomy(s, []);
+    expect(s.pickups.some((pk) => pk.kind === "heart")).toBe(true);
+  });
+});
+
+describe("hearts in loot vacuum", () => {
+  it("a banked heart is consumed by the vacuum so the phase can end", () => {
+    const s = createWorld(13, 1);
+    const p = s.players[0]; if (!p) throw new Error("p1");
+    p.hp = p.maxHp;
+    dropPickup(s, "heart", p.x + 10, p.y, 30);
+    triggerLootVacuum(s);
+    for (let i = 0; i < 120 && s.phase === "loot_vacuum"; i++) stepEconomy(s, []);
+    expect(s.phase).toBe("combat");
+    expect(s.pickups.length).toBe(0);
   });
 });

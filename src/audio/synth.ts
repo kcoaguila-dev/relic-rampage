@@ -38,6 +38,7 @@ export class Synth {
         case "PLAYER_DASH": this.noise(0.12, 0.35); this.blip(500, 0.12, "sine", 0.3, 1000); break;
         case "PLAYER_HURT": this.blip(110, 0.25, "sawtooth", 0.8, 55); break;
         case "GEM_COLLECTED": this.blip(660 * Math.pow(1.122, multiplierTier * 2), 0.09, "sine", 0.5); break;
+        case "HEART_COLLECTED": this.blip(520, 0.16, "sine", 0.6); this.blip(780, 0.2, "sine", 0.5); break;
         case "NUKE_TRIGGERED": this.noise(0.6, 1); this.blip(70, 0.6, "sawtooth", 0.9, 30); break;
         case "TEMP_WEAPON_PICKED": this.blip(520, 0.15, "square", 0.5, 1040); break;
         case "TEMP_WEAPON_EXPIRED": this.blip(400, 0.15, "square", 0.4, 200); break;

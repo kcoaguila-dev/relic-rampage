@@ -43,6 +43,8 @@ Juice: hitstop 20ms elite / 45ms nuke, hit flash #FFFFFF 60ms, trauma² camera s
 - **Phase 6 — Polish & Release:** HUD, boss bar, F3 debug overlay, accessibility, production build for itch.io/GitHub Pages. Gate: zero TS errors, all tests green, 60 FPS at 200+ enemies.
 
 ## Status
+- Difficulty pass (2026-11-28, web-norms based): enemy types now introduced one at a time (spitters stage 2, brutes stage 3, totems stage 4 — Arena 1 is swarmers/runners only), spawn pacing ramps within each arena (56→26 ticks) with an early alive cap of 16, and hearts now drop at 3%/kill healing 30 HP (banked at full HP during combat; previously the game had zero healing across a full run). Bot balance test still clears Act 1.
+
 - Phase 0: implemented 2026-11-28 (commit d8ca840).
 - Phase 1: implemented 2026-11-28 — greybox slice playable (dash i-frames, rifle, spatial hash, flow field, swarmers, juice, synth).
 - Phase 2: implemented 2026-11-28 — gems/keys + magnet + loot vacuum, 5x multiplier (drop 1 tier on hit), base tier auto-scaling at gem thresholds, 4 battery temp weapons, nukes.

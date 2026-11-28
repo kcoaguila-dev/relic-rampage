@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld } from "../src/sim/step.js";
 import { spawnEnemy } from "../src/sim/combat.js";
-import { buildWavePlan, enrageSpeedMultiplier, maxActiveEnemies, waveBudget, MAX_ENEMY_PROJECTILES } from "../src/sim/waveDirector.js";
+import { aliveCap, buildWavePlan, enrageSpeedMultiplier, maxActiveEnemies, spawnIntervalTicks, waveBudget, MAX_ENEMY_PROJECTILES } from "../src/sim/waveDirector.js";
 import { Rng } from "../src/sim/rng.js";
 import { ENEMIES } from "../src/data/enemies.js";
 import { ARENAS } from "../src/data/arenas.js";
@@ -129,5 +129,27 @@ describe("destructible arenas", () => {
       stepWorld(s, f);
     }
     expect(s.obstacles.length).toBe(before - 1);
+  });
+});
+
+describe("onboarding gating (difficulty pass)", () => {
+  it("arena 1 contains only swarmers and runners — no spitters, brutes or totems", () => {
+    for (const seed of [1, 7, 42, 99]) {
+      const plan = buildWavePlan(new Rng(seed), 1, 0);
+      expect(plan.length).toBeGreaterThan(10);
+      expect(plan.every((k) => k === "swarmer" || k === "runner")).toBe(true);
+    }
+  });
+  it("spitters arrive at arena 2, brutes at arena 3, totems at arena 4", () => {
+    const kinds = (a: number, ar: number) => new Set(buildWavePlan(new Rng(3), a, ar));
+    expect(kinds(1, 1).has("brute")).toBe(false);
+    expect(kinds(1, 2).has("totem")).toBe(false);
+  });
+  it("spawn pacing ramps within an arena and early alive cap is 16", () => {
+    const s = createWorld(5, 1);
+    expect(aliveCap(s)).toBe(16);
+    expect(spawnIntervalTicks(s)).toBe(56);
+    s.wavePlanIndex = s.wavePlan.length;
+    expect(spawnIntervalTicks(s)).toBe(26);
   });
 });

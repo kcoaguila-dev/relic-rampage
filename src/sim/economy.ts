@@ -21,6 +21,9 @@ export function handleKillDrops(state: WorldState, x: number, y: number, rngNext
     dropPickup(state, "weapon", x + rngRange(-24, 24), y, 0, wid);
   }
   if (state.shared.totalKills % 50 === 0) dropPickup(state, "nuke", x, y + 20, 1);
+  // Sustain: ~3% heart drop (heals 30). Survivor-likes budget a 20-30% heal every 1-3 min;
+  // Relic Rampage previously had ZERO healing across an 18-arena run.
+  if (rngNextInt(1000) < 30) dropPickup(state, "heart", x + rngRange(-18, 18), y + rngRange(-18, 18), 30);
 }
 
 export function addMultiplierProgress(state: WorldState, amount: number, events: SimEvent[]): void {
@@ -52,6 +55,8 @@ export function stepEconomy(state: WorldState, events: SimEvent[]): void {
     const alive = state.players.filter((pl) => !pl.downed);
     for (const p of (alive.length > 0 ? alive : state.players)) { const d = Math.hypot(p.x - pk.x, p.y - pk.y); if (d < bestD) { bestD = d; best = p; } }
     if (!best) { remaining.push(pk); continue; }
+    // Hearts bank on the ground while the nearest player is at full HP (Vampire Survivors chicken rule).
+    if (pk.kind === "heart" && best.hp >= best.maxHp && state.phase === "combat") { remaining.push(pk); continue; }
     const magnetRadius = best.fates.includes("greed") ? MAGNET_RADIUS * 2 : MAGNET_RADIUS;
     if (vacuum || bestD < magnetRadius) {
       const speed = vacuum ? 1100 : 640;
@@ -82,6 +87,7 @@ function collectPickup(state: WorldState, pk: PickupState, playerId: number, eve
       break;
     }
     case "key": state.shared.keys += pk.value; events.push({ type: "KEY_COLLECTED", keys: state.shared.keys }); break;
+    case "heart": if (player) { const healed = Math.min(pk.value, player.maxHp - player.hp); player.hp += healed; events.push({ type: "HEART_COLLECTED", playerId: player.id, amount: healed }); } break;
     case "nuke": if (player) { player.nukes += pk.value; events.push({ type: "NUKE_PICKED", playerId: player.id }); } break;
     case "weapon": {
       if (player && pk.weaponId) {
