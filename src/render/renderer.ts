@@ -140,7 +140,9 @@ export class Renderer {
       }
       g.circle(p.x, p.y, 20).fill(color);
       g.circle(p.x, p.y, 8).fill(PALETTE.playerCore);
-      g.moveTo(p.x, p.y); g.lineTo(p.x + p.aimX * 34, p.y + p.aimY * 34).stroke({ width: 3, color });
+      // Gun barrel on the fx layer: a lineTo on the shape-heavy main Graphics path can
+      // inherit a stale path origin in Pixi v8 (the (0,0) stray-line class of bug).
+      this.fx.moveTo(p.x, p.y); this.fx.lineTo(p.x + p.aimX * 34, p.y + p.aimY * 34).stroke({ width: 3, color });
       if (p.hp < p.maxHp) g.rect(p.x - 20, p.y - 32, 40 * Math.max(0, p.hp / p.maxHp), 4).fill(color);
     }
   }

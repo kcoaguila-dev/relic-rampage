@@ -43,6 +43,17 @@ Juice: hitstop 20ms elite / 45ms nuke, hit flash #FFFFFF 60ms, trauma² camera s
 - **Phase 6 — Polish & Release:** HUD, boss bar, F3 debug overlay, accessibility, production build for itch.io/GitHub Pages. Gate: zero TS errors, all tests green, 60 FPS at 200+ enemies.
 
 ## Status
+- Online co-op N1 DONE (2026-11-28): src/net/protocol.ts (quantized input codec,
+  Zod message schemas) + src/net/session.ts (transport-agnostic lockstep driver).
+  Gate tests pass: two worlds over a fake delayed/dropping transport stay
+  hash-identical for 10,000 ticks through portals/Fate Temple/Bonus Vault;
+  injected desync is detected by hash comparison and snapshot resync
+  re-converges both worlds. The gate caught 3 real bugs (broadcast window
+  dropping prefill ticks, guest player-slot swap, command application needing
+  barrier semantics). Resync semantic corrected: snapshots are run-level, so
+  resync = both sides restore = arena restart with run progress kept.
+  Remaining: N2 relay (needs a hosting decision), N3 lobby wiring, N4/N5.
+
 - Difficulty pass (2026-11-28, web-norms based): enemy types now introduced one at a time (spitters stage 2, brutes stage 3, totems stage 4 — Arena 1 is swarmers/runners only), spawn pacing ramps within each arena (56→26 ticks) with an early alive cap of 16, and hearts now drop at 3%/kill healing 30 HP (banked at full HP during combat; previously the game had zero healing across a full run). Bot balance test still clears Act 1.
 
 - Phase 0: implemented 2026-11-28 (commit d8ca840).

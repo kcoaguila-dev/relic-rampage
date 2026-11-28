@@ -89,19 +89,31 @@ Therefore, in online mode:
 - Any player may click a portal/Fate option. The click becomes a **command message**
   `{ cmd: "portal"|"fate", value, atTick }` broadcast to all clients.
 - All clients apply the command at the same sim boundary (immediately after stepping
-  tick `atTick`), using the existing `Rng.fromState(state.rngState)` pattern — the
+  tick `atTick`), using the existing `Rng.fromState(state.rngState)` pattern.
+  **Barrier semantics (proven in N1):** choice phases are lockstep barriers — a
+  client with no command in hand stalls instead of stepping, because applying a
+  choice even one tick late forks the RNG stream and the worlds diverge (the
+  first N1 gate run caught exactly this). The decider sets `atTick = stepTick + 8`,
+  comfortably past the peer's stall point — the
   RNG state is part of the world, so identical application is deterministic.
-- While `phase` is `portal_choice` / `fate_temple`, the sim is already paused by the
-  phase machine (no combat stepping), so command timing is forgiving: apply on
+- While `phase` is `portal_choice` / `fate_temple`, combat is paused by the phase
+  machine — but the tick counter still advances and `loadArena` derives spawn
+  timing from it, so command timing is NOT forgiving: apply on
   receipt, then hash-check (§5) before resuming combat.
 
 ## 5. Desync detection and resync
 
 - Every 60 ticks (1s), each client broadcasts `hash { tick, hash: hashWorld(state) }`.
 - On mismatch: play freezes, host sends `snapshot { snap: toSnapshot(state) }`
-  (existing Zod + FNV validation on receipt — a corrupt snapshot fails closed),
-  guest calls `restoreFromSnapshot`, both resume from the snapshot's tick.
-  Snapshot cadence is low (only on mismatch), so its JSON size (~tens of KB) is fine.
+  (existing Zod + FNV validation on receipt — a corrupt snapshot fails closed).
+  **Correction (found during N1):** RunSnapshot is a *run-level* checkpoint —
+  economy, tiers, fates, RNG state — not a live-world capture; restoring rebuilds
+  the current arena deterministically and resets player HP. So resync means
+  **both** sides (host included) restore the same snapshot: the run rewinds to an
+  arena restart with run progress kept, and lockstep resumes from the snapshot's
+  tick. A mid-arena exact-state resync would need a full world serializer, which
+  v1 deliberately does not build. Snapshot cadence is low (only on mismatch), so
+  its JSON size (~tens of KB) is fine.
 - Three mismatches within one run → session ends with "connection unstable" rather
   than resync-looping forever.
 
