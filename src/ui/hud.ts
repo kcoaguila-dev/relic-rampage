@@ -1,14 +1,29 @@
 import type { WorldState } from "../sim/types.js";
 import { FATES } from "../data/fates.js";
+import { TEMP_WEAPONS } from "../data/weapons.js";
+
+/** 10-cell bar for any fraction — clamped, because String.repeat throws on a
+ *  negative count and live values can exceed the bar's assumed range (the
+ *  Fate of Greed raises temp-weapon battery to 140% of the HUD's old 0–100
+ *  assumption, which crashed the game loop: repeat(-4)). */
+export function bar10(frac: number): string {
+  const n = Math.max(0, Math.min(10, Math.round(frac * 10)));
+  return "█".repeat(n) + "░".repeat(10 - n);
+}
+export function dashPips(charges: number): string {
+  const c = Math.max(0, Math.min(2, Math.round(charges)));
+  return "●".repeat(c) + "○".repeat(2 - c);
+}
+
 export function renderHud(el: HTMLElement, state: WorldState, fps: number): void {
   const p = state.players[0]; if (!p) return;
   const boss = state.enemies.find((e) => e.kind === "boss" && e.hp > 0);
-  const pips = "●".repeat(p.dashCharges) + "○".repeat(2 - p.dashCharges);
-  const multBar = "█".repeat(Math.round(state.shared.multiplierProgress * 10)) + "░".repeat(10 - Math.round(state.shared.multiplierProgress * 10));
-  const weapon = p.tempWeaponId ? `${p.tempWeaponId} [${"█".repeat(Math.round(p.tempWeaponBattery / 10))}${"░".repeat(10 - Math.round(p.tempWeaponBattery / 10))}]` : `rifle T${p.baseWeaponTier}`;
+  const pips = dashPips(p.dashCharges);
+  const multBar = bar10(state.shared.multiplierProgress);
+  const weapon = p.tempWeaponId ? `${p.tempWeaponId} [${bar10(p.tempWeaponBattery / ((TEMP_WEAPONS[p.tempWeaponId]?.batteryMax ?? 100) * (p.fates.includes("greed") ? 1.4 : 1)))}]` : `rifle T${p.baseWeaponTier}`;
   el.innerHTML = `<b>RELIC RAMPAGE</b><br/>` +
     `HP ${Math.max(0, Math.ceil(p.hp))} · Dash ${pips} · Nukes ${p.nukes} (Q) · Weapon ${weapon}<br/>` +
-    (state.players.length > 1 ? state.players.map((pl) => `<span>P${pl.id + 1} ${pl.downed ? "💀 DOWNED" : `HP ${Math.max(0, Math.ceil(pl.hp))}`} · dash ${"●".repeat(pl.dashCharges)}${"○".repeat(2 - pl.dashCharges)} · nukes ${pl.nukes}${pl.fates.length ? ` · ${pl.fates.join("/")}` : ""}</span>`).join("<br/>") + "<br/>" : "") +
+    (state.players.length > 1 ? state.players.map((pl) => `<span>P${pl.id + 1} ${pl.downed ? "💀 DOWNED" : `HP ${Math.max(0, Math.ceil(pl.hp))}`} · dash ${dashPips(pl.dashCharges)} · nukes ${pl.nukes}${pl.fates.length ? ` · ${pl.fates.join("/")}` : ""}</span>`).join("<br/>") + "<br/>" : "") +
     `Score ${state.shared.score} · Gems ${state.shared.gems} · Keys ${state.shared.keys} · <span style="color:#ffd60a">x${state.shared.multiplierTier} ${multBar}</span><br/>` +
     (p.fates.length ? `<span>Fates: ${p.fates.map((f) => `${FATES[f].icon} ${FATES[f].name}`).join(" · ")}</span><br/>` : "") +
     (boss ? `<span style="color:#ff2d55">BOSS</span> <span style="display:inline-block;width:220px;height:10px;background:#3a0d18;border:1px solid #ff2d55;vertical-align:middle"><span style="display:block;height:100%;width:${Math.max(0, Math.min(100, ((boss.hp + boss.shieldHp) / boss.maxHp) * 100)).toFixed(1)}%;background:#ff2d55"></span></span> ${Math.ceil(boss.hp + boss.shieldHp)}<br/>` : "") +

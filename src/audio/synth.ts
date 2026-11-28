@@ -48,9 +48,12 @@ export class Synth {
     const src = ctx.createBufferSource(); src.buffer = buf;
     const g = ctx.createGain(); g.gain.value = vol; src.connect(g); g.connect(this.master); src.start();
   }
-  shoot(): void { this.voicesThisTick = 0; if (this.typeReady("SHOOT")) this.blip(880, 0.06, "square", 0.25, 220); }
+  /** Reset the per-tick voice budget. Called once per simulation step by the
+   *  game loop — NOT inside shoot()/handle(), so the MAX_VOICES_PER_TICK cap
+   *  holds across everything a single tick triggers. */
+  beginTick(): void { this.voicesThisTick = 0; }
+  shoot(): void { if (this.typeReady("SHOOT")) this.blip(880, 0.06, "square", 0.25, 220); }
   handle(events: readonly SimEvent[], multiplierTier: number): void {
-    this.voicesThisTick = 0;
     if (this.muted) return;
     for (const e of events) {
       if (!this.typeReady(e.type)) continue;

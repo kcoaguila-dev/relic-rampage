@@ -16,11 +16,19 @@ export class InputManager {
   padsOverride: readonly (Gamepad | null)[] | null = null;
   /** Programmatic key state (used by attach() listeners and by tests). */
   pressKey(key: string, down: boolean): void { if (down) { this.keys.add(key); this.kbmUsed = true; } else this.keys.delete(key); }
-  /** Latched on the first keyboard/mouse activity: from then on a merely-connected
-   *  gamepad must never overwrite P1's KBM input (an idle pad fighting the mouse
-   *  was a real failure mode: it zeroed move/fire mid-run). Pad-only players never
-   *  touch KBM, so the fallback below still serves them. */
+  /** Which device currently owns P1 in 1P. Latched by deliberate KBM activity
+   *  (key press, mouse click, mouse movement past the jitter filter) so a
+   *  merely-connected gamepad never overwrites KBM input (an idle pad fighting
+   *  the mouse was a real failure mode: it zeroed move/fire mid-run). The latch
+   *  is REVERSIBLE in 1P: actively using the pad (stick past deadzone or any
+   *  button) hands P1 back to the pad — an accidental mouse bump must not lock
+   *  a pad player out for the whole session. Co-op is unaffected: P1 is
+   *  KBM-only there and pads belong strictly to P2–P4. */
   private kbmUsed = false;
+  /** Anchor for the mousemove jitter filter: the latch only trips once the
+   *  pointer has travelled ≥4px from the anchor, so desk vibration and
+   *  sensor noise don't count as "using the mouse". */
+  private mouseAnchor: { x: number; y: number } | null = null;
   /** Alt-tab / tab-hide safety: never leave movement or fire stuck on. */
   clearTransient(): void { this.keys.clear(); this.mouseDown = false; this.stickPointerId = null; this.stickOrigin = null; this.stickCurrent = null; this.stickVec = { x: 0, y: 0 }; }
   mouseX = 0; mouseY = 0; mouseDown = false;
@@ -38,7 +46,14 @@ export class InputManager {
     window.addEventListener("keyup", (e) => this.pressKey(e.key.toLowerCase(), false));
     window.addEventListener("blur", () => this.clearTransient());
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.clearTransient(); });
-    window.addEventListener("mousemove", (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; this.kbmUsed = true; });
+    window.addEventListener("mousemove", (e) => {
+      this.mouseX = e.clientX; this.mouseY = e.clientY;
+      if (!this.mouseAnchor) { this.mouseAnchor = { x: e.clientX, y: e.clientY }; return; }
+      if (Math.hypot(e.clientX - this.mouseAnchor.x, e.clientY - this.mouseAnchor.y) >= 4) {
+        this.kbmUsed = true;
+        this.mouseAnchor = { x: e.clientX, y: e.clientY };
+      }
+    });
     window.addEventListener("mousedown", () => { this.mouseDown = true; this.kbmUsed = true; });
     window.addEventListener("mouseup", () => { this.mouseDown = false; });
     window.addEventListener("pointerdown", (e) => {
@@ -76,6 +91,21 @@ export class InputManager {
     out.nuke = pad.buttons[2]?.pressed ?? false;
     out.interact = pad.buttons[3]?.pressed ?? false;
   }
+  /** Is this pad being actively used right now? Same 0.18 deadzone padInto
+   *  applies, so "active" here means exactly "would produce input there". */
+  private padActive(pad: Gamepad | null | undefined): boolean {
+    if (!pad) return false;
+    for (let i = 0; i < 4; i++) if (Math.abs(pad.axes[i] ?? 0) >= 0.18) return true;
+    return pad.buttons.some((b) => b.pressed || b.value > 0.3);
+  }
+  private kbmActive(): boolean {
+    if (this.mouseDown) return true;
+    for (const k of ["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "shift", " ", "q", "e"]) {
+      if (this.keys.has(k)) return true;
+    }
+    return false;
+  }
+
   /** Player 1: keyboard+mouse (gamepad 1 can also drive P1 when no keys/mouse are used).
    *  Players 2-4: gamepads 1-3 (plan: Keyboard+Mouse + up to 3 Gamepads). */
   poll(state: WorldState, screenToWorld: (sx: number, sy: number) => [number, number]): InputFrame {
@@ -92,6 +122,12 @@ export class InputManager {
       p0.dash = this.dashQueued; p0.nuke = this.nukeQueued;
       this.dashQueued = false; this.nukeQueued = false;
     } else if (p0 && player0) {
+      // 1P device ownership: the actively-used device wins, KBM on ties. An
+      // active pad clears the latch (switch back to pad); active KBM sets it.
+      if (state.players.length === 1) {
+        if (this.kbmActive()) this.kbmUsed = true;
+        else if (this.padActive(pads[0])) this.kbmUsed = false;
+      }
       p0.moveX = (this.keys.has("d") || this.keys.has("arrowright") ? 1 : 0) - (this.keys.has("a") || this.keys.has("arrowleft") ? 1 : 0);
       p0.moveY = (this.keys.has("s") || this.keys.has("arrowdown") ? 1 : 0) - (this.keys.has("w") || this.keys.has("arrowup") ? 1 : 0);
       const [wx, wy] = screenToWorld(this.mouseX, this.mouseY);
@@ -100,8 +136,9 @@ export class InputManager {
       p0.dash = this.keys.has("shift") || this.keys.has(" ");
       p0.nuke = this.keys.has("q");
       p0.interact = this.keys.has("e");
-      // 1P only: the pad is a fallback solely until KBM is first used (kbmUsed latch).
-      // Co-op: P1 is KBM-only — pads[0..2] belong strictly to P2-P4 below.
+      // 1P only: the pad drives P1 whenever it currently owns the latch
+      // (see the ownership update above). Co-op: P1 is KBM-only —
+      // pads[0..2] belong strictly to P2-P4 below.
       if (!this.kbmUsed && state.players.length === 1) this.padInto(p0, pads[0]);
     }
     for (let i = 1; i < frame.players.length; i++) {

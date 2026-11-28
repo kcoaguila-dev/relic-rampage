@@ -78,16 +78,30 @@ describe("move + shoot simultaneously (regression: Kazuo's report)", () => {
       expect(f.players[0]?.fire).toBe(true);
     }
   });
-  it("once KBM is used, an idle pad never takes P1 back over after keys are released", () => {
+  it("1P: a neutral (idle) pad never takes P1 back over after KBM use", () => {
     const im = new InputManager();
-    im.padsOverride = [fakePad(-1, 0)]; // pad pushing LEFT the whole time
+    im.padsOverride = [fakePad(0, 0)]; // connected but untouched
     im.pressKey("d", true);
     const s = createWorld(1, 1);
     expect(im.poll(s, s2w).players[0]?.moveX).toBe(1);
-    im.pressKey("d", false); // hands off everything — pad must NOT hijack
+    im.pressKey("d", false); // hands off everything — idle pad must NOT hijack
     const f = im.poll(s, s2w);
     expect(f.players[0]?.moveX).toBe(0);
     expect(f.players[0]?.fire).toBe(false);
+  });
+  it("1P: actively using the pad after KBM hands P1 back to the gamepad (reversible latch)", () => {
+    const im = new InputManager();
+    im.padsOverride = [fakePad(-1, 0)]; // pad stick pushed LEFT
+    im.pressKey("d", true); // KBM in use, pushing RIGHT
+    const s = createWorld(1, 1);
+    expect(im.poll(s, s2w).players[0]?.moveX).toBe(1); // actively-held KBM wins
+    im.pressKey("d", false); // KBM released; the pad is actively used → it owns P1 now
+    expect(im.poll(s, s2w).players[0]?.moveX).toBe(-1);
+    // And KBM takes it back just as cleanly when used again.
+    im.pressKey("d", true);
+    expect(im.poll(s, s2w).players[0]?.moveX).toBe(1);
+    im.pressKey("d", false);
+    expect(im.poll(s, s2w).players[0]?.moveX).toBe(-1);
   });
 });
 

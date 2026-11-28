@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { applyPalette, PALETTE } from "../src/render/palette.js";
 import { renderModal, runSummaryHtml, type ModalActions } from "../src/ui/modals.js";
+import { bar10, renderHud } from "../src/ui/hud.js";
+import { TEMP_WEAPONS } from "../src/data/weapons.js";
 import { createWorld } from "../src/sim/step.js";
 
 /** Minimal DOM stand-ins: renderModal only needs style, innerHTML and
@@ -79,6 +81,19 @@ describe("Phase 6 polish", () => {
     d.gameOver = true;
     renderModal(el as unknown as HTMLElement, d, actions);
     expect(el.innerHTML).toContain("RUN OVER");
+  });
+  it("HUD never throws on out-of-range bars (regression: Greed battery 140 crashed the loop, repeat(-4))", () => {
+    const s = createWorld(64, 1);
+    const p = s.players[0]; if (!p) throw new Error("player");
+    p.fates.push("greed");
+    p.tempWeaponId = "minigun";
+    p.tempWeaponBattery = Math.round((TEMP_WEAPONS["minigun"]?.batteryMax ?? 100) * 1.4); // the exact crash state
+    const el = new FakeEl();
+    expect(() => renderHud(el as unknown as HTMLElement, s, 60)).not.toThrow();
+    expect(el.innerHTML).toContain("minigun");
+    expect(bar10(1.4)).toBe("█".repeat(10));
+    expect(bar10(-0.4)).toBe("░".repeat(10));
+    expect(bar10(0.5)).toBe("█".repeat(5) + "░".repeat(5));
   });
   it("run summary reports act, time, kills, gems and score", () => {
     const s = createWorld(61, 1);

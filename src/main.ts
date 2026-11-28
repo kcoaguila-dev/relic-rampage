@@ -179,6 +179,7 @@ async function boot(): Promise<void> {
     if (!paused && !renderer.camera.isHitstopped(now)) {
       acc += elapsed;
       while (acc >= FIXED_DT) {
+        synth.beginTick(); // one voice budget per simulation step, shared by shoot()/handle()
         let events: SimEvent[];
         if (online?.session) {
           // Online: the lockstep session owns the world; feed it player 1's
