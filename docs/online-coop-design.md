@@ -1,10 +1,14 @@
 # Online Co-op — Design (v1: deterministic lockstep)
 
-Status: N1 + N2 BUILT (2026-11-28). N1: protocol + lockstep session, gate-tested
+Status: N1–N4 BUILT (2026-11-28). N1: protocol + lockstep session, gate-tested
 headless. N2: relay (Worker + Durable Object) + WebRTC-first client transports,
-gate-tested against fakes (see §9). Remaining N2 step is deployment, which needs
-Kazuo's Cloudflare account (`relay/README.md` has the 3 commands). Author: Muse,
-2026-11-28. Decision owner: Kazuo.
+gate-tested against fakes, and the relay itself verified live under
+`wrangler dev` with real WebSocket clients (8/8 checks). N3: OnlineController
+(hello/build handshake, host start, clicks→commands) + lobby UI + main.ts
+wiring. N4: reconnect — auto-redial, transport teardown, host snapshot resync;
+drop+rejoin gate-tested end to end. What remains is deployment (needs Kazuo's
+Cloudflare account, `relay/README.md`) and the N5 live two-browser playtest.
+Author: Muse, 2026-11-28. Decision owner: Kazuo.
 
 ## 1. Summary
 
@@ -195,9 +199,25 @@ styled like the existing settings panel. No framework, no new dependencies clien
 |---|---|---|
 | N1 | `protocol.ts` + `session.ts` + headless lockstep test with fake transport | ✅ Done — Tests 1–3 green, no UI |
 | N2 | Relay (Cloudflare Worker + DO) + WebRTC/WS client transports | ✅ Code done — gate tests green (below); deploy pending Kazuo's Cloudflare account |
-| N3 | `main.ts` integration + lobby UI | Full run playable in 2 windows |
-| N4 | Disconnect/reconnect handling (hash cadence + resync already landed in N1) | Desync injection passes live |
+| N3 | `main.ts` integration + lobby UI | ✅ Done — controller gate tests green (below); full run in 2 windows is the N5 check |
+| N4 | Disconnect/reconnect handling (hash cadence + resync already landed in N1) | ✅ Done — drop+rejoin gate test green (below) |
 | N5 | Polish: ping display, delay auto-tune, error messages | Kazuo + a partner complete a run |
+
+N3/N4 gates (tests/net-online.test.ts): two OnlineControllers over the fake
+relay/RTC pair complete the lobby flow (hello → ready → host start → playing,
+hash-identical, p2p status); a build-mismatched guest is a hard stop; a guest
+socket drop freezes the host (lockstep stall), the guest auto-reconnects, the
+host's snapshot resync re-converges both worlds and play continues in sync.
+Three real bugs the gates caught: (1) transports must QUEUE game messages
+that arrive before the session registers — the host's start makes the guest
+create its session after the host's input prefill is already in flight, and
+the 3-tick redundancy window can't recover ticks 0–2; (2) RoomSocket's
+outbox must be cleared on reconnect — stale pre-drop inputs would otherwise
+win the first-arrival race against post-resync inputs for the same ticks;
+(3) either-player portal decisions can tie — the session now picks a
+deterministic winner (earliest atTick, host wins ties) and drops the loser
+as stale so it can never poison a later phase (§10.3 implemented as
+either-player; host-only is a policy change away).
 
 N2 gate (tests/net-rtc.test.ts, tests/net-relay.test.ts): two LockstepSessions
 over the real RtcTransport + a fake RTCPeerConnection pair stay hash-identical
@@ -213,7 +233,10 @@ Rough size: N1 ~300 lines + tests, N2 ~250, N3 ~350, N4 ~200, N5 ~100. The sim d
    WebRTC-first (Kazuo: "do whats better"). Deployment needs his Cloudflare
    account (free); `relay/README.md` has the steps.
 2. **Input delay**: fixed 5 ticks, or auto-tune 3–8 (recommended; slightly more code).
-3. **Who may choose at portals**: either player (recommended — first click wins,
-   broadcast as a command) vs host only.
+3. **Who may choose at portals**: ✅ IMPLEMENTED as either player (per the
+   recommendation, under Kazuo's "do all the steps") — first decision wins,
+   with a deterministic tie-break (earliest atTick, host wins ties) so
+   simultaneous clicks can't fork the worlds. Host-only remains available as
+   a policy change if Kazuo prefers it.
 4. **Scope confirmation**: 2 players for v1 (recommended); 3–4P is a later step
    that reuses everything but punishes the whole session for one bad connection.

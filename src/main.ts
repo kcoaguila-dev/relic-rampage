@@ -13,6 +13,9 @@ import type { FateId } from "./sim/types.js";
 import { FIXED_DT, type SimEvent, type WorldState } from "./sim/types.js";
 import { Renderer } from "./render/renderer.js";
 import { InputManager } from "./input/inputManager.js";
+import { OnlineController } from "./net/online.js";
+import { isOnlineLaunch, onlineParamsFromSearch } from "./net/config.js";
+import { newRoomCode } from "./net/signaling.js";
 import { Synth } from "./audio/synth.js";
 import { renderHud } from "./ui/hud.js";
 
@@ -83,6 +86,48 @@ async function boot(): Promise<void> {
   });
 
   input.attach();
+  // Online co-op (N3): lobby bar + controller. When no controller exists the
+  // game is exactly the local game it always was.
+  const onlineParams = onlineParamsFromSearch(window.location.search);
+  let online: OnlineController | null = null;
+  const onlineStatus = document.getElementById("online-status");
+  const btnStartOnline = document.getElementById("btn-start-online") as HTMLButtonElement | null;
+  const shareDiv = document.getElementById("online-share");
+  const relayInput = document.getElementById("input-relay") as HTMLInputElement | null;
+  const codeInput = document.getElementById("input-room-code") as HTMLInputElement | null;
+  if (relayInput) relayInput.value = onlineParams.relay ?? (() => { try { return localStorage.getItem("relic-rampage.relay") ?? ""; } catch { return ""; } })();
+  if (codeInput && onlineParams.room) codeInput.value = onlineParams.room;
+  const setOnlineStatus = (text: string): void => { if (onlineStatus) onlineStatus.textContent = text; };
+  const connectOnline = (code: string, relay: string): void => {
+    online?.leave();
+    try { localStorage.setItem("relic-rampage.relay", relay); } catch { /* noop */ }
+    online = new OnlineController(relay, code, {
+      onPhase: (_phase, detail) => {
+        setOnlineStatus(detail);
+        if (btnStartOnline) btnStartOnline.style.display = online && online.isHost && !online.session ? "inline-block" : "none";
+      },
+    });
+    if (shareDiv) {
+      shareDiv.style.display = "block";
+      shareDiv.textContent = `Share: ${window.location.origin}${window.location.pathname}?room=${code}&relay=${encodeURIComponent(relay)}`;
+    }
+    const savebar = document.getElementById("savebar");
+    if (savebar) savebar.style.display = "none";
+  };
+  document.getElementById("btn-create-room")?.addEventListener("click", () => {
+    const relay = relayInput?.value.trim() ?? "";
+    if (!relay) { setOnlineStatus("paste your relay URL first (relay/README.md)"); return; }
+    connectOnline(newRoomCode(), relay);
+  });
+  document.getElementById("btn-join-room")?.addEventListener("click", () => {
+    const relay = relayInput?.value.trim() ?? "";
+    const code = (codeInput?.value ?? "").trim().toUpperCase();
+    if (!relay) { setOnlineStatus("paste your relay URL first (relay/README.md)"); return; }
+    if (!/^[A-Z0-9]{4,8}$/.test(code)) { setOnlineStatus("enter the room code from your partner"); return; }
+    connectOnline(code, relay);
+  });
+  btnStartOnline?.addEventListener("click", () => { online?.start(); });
+  if (isOnlineLaunch(onlineParams) && onlineParams.room && onlineParams.relay) connectOnline(onlineParams.room, onlineParams.relay);
   // Phone controls wiring: show the touch layer on first touch, wire DASH/NUKE buttons.
   const touchUi = document.getElementById("touch-ui");
   const stickBase = document.getElementById("stick-base");
@@ -130,11 +175,24 @@ async function boot(): Promise<void> {
     if (!paused && !renderer.camera.isHitstopped(now)) {
       acc += elapsed;
       while (acc >= FIXED_DT) {
-        const events = stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)));
+        let events: SimEvent[];
+        if (online?.session) {
+          // Online: the lockstep session owns the world; feed it player 1's
+          // input and render whatever it steps (0+ ticks after a stall).
+          state = online.session.state;
+          const frame = input.poll(state, (x, y) => renderer.screenToWorld(x, y));
+          const p0 = frame.players[0];
+          events = p0 ? online.tick(p0) : [];
+          state = online.session.state; // a resync may have replaced the world mid-tick
+        } else if (online) {
+          events = []; // in the lobby — the placeholder world stays frozen
+        } else {
+          events = stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)));
+        }
         renderer.handleEvents(events, now);
         // Rifle fire SFX is event-adjacent: poll fire state via projectile spawn is internal; use a light tick sound only on hits/kills/dash.
         synth.handle(events, state.shared.multiplierTier);
-        if (events.some((e) => e.type === "CHECKPOINT_SAVED") && state.lastSnapshot) saveCheckpoint(state.lastSnapshot);
+        if (!online && events.some((e) => e.type === "CHECKPOINT_SAVED") && state.lastSnapshot) saveCheckpoint(state.lastSnapshot);
         acc -= FIXED_DT;
         if (renderer.camera.isHitstopped(now)) { acc = 0; break; }
       }
@@ -144,8 +202,8 @@ async function boot(): Promise<void> {
     if (hud) renderHud(hud, state, fps);
     if (modal && (state.phase !== lastModalPhase || state.gameOver)) {
       lastModalPhase = renderModal(modal, state, {
-        choosePortal: (c) => { window.__GAME_DEBUG__?.choosePortal(c); lastModalPhase = ""; },
-        chooseFate: (f) => { window.__GAME_DEBUG__?.chooseFate(f); lastModalPhase = ""; },
+        choosePortal: (c) => { if (online?.session) online.choose({ cmd: "portal", value: c }); else window.__GAME_DEBUG__?.choosePortal(c); lastModalPhase = ""; },
+        chooseFate: (f) => { if (online?.session) online.choose({ cmd: "fate", value: f }); else window.__GAME_DEBUG__?.chooseFate(f); lastModalPhase = ""; },
         hasCheckpoint: state.lastSnapshot !== null || loadCheckpoint() !== null,
       });
     }

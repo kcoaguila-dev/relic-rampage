@@ -40,25 +40,53 @@ type SysCb = (msg: SysMessage) => void;
 
 export class RoomSocket {
   role: "host" | "guest" | null = null;
-  private readonly ws: WebSocket;
+  private ws: WebSocket;
+  private readonly url: string;
   private readonly netCbs: NetCb[] = [];
   private readonly sigCbs: SigCb[] = [];
   private readonly sysCbs: SysCb[] = [];
   private readonly closeCbs: (() => void)[] = [];
+  private readonly openCbs: (() => void)[] = [];
   private readonly outbox: string[] = [];
   private open = false;
 
   constructor(relayBase: string, code: string) {
-    this.ws = new WebSocket(roomSocketUrl(relayBase, code));
-    this.ws.onopen = () => {
+    this.url = roomSocketUrl(relayBase, code);
+    this.ws = this.connect();
+  }
+
+  private connect(): WebSocket {
+    const ws = new WebSocket(this.url);
+    ws.onopen = () => {
       this.open = true;
-      for (const data of this.outbox.splice(0)) this.ws.send(data);
+      for (const data of this.outbox.splice(0)) ws.send(data);
+      for (const cb of this.openCbs) cb();
     };
-    this.ws.onmessage = (ev) => this.demux(typeof ev.data === "string" ? ev.data : "");
-    this.ws.onclose = () => {
+    ws.onmessage = (ev) => this.demux(typeof ev.data === "string" ? ev.data : "");
+    ws.onclose = () => {
+      if (this.ws !== ws) return; // a stale socket from before a reconnect
       this.open = false;
       for (const cb of this.closeCbs) cb();
     };
+    return ws;
+  }
+
+  /** Re-dial the same room after a drop (N4 reconnect). The relay re-seats
+   *  this client — same role, as long as the peer kept theirs — and the
+   *  sys-event flow (role, peer-joined) replays for the fresh socket.
+   *  The outbox is CLEARED: anything queued for the dead socket belongs to
+   *  the pre-drop timeline, and after the host's snapshot resync those stale
+   *  inputs would win the session's first-arrival race against the fresh
+   *  post-resync inputs for the same ticks and fork the worlds. */
+  reconnect(): void {
+    try {
+      this.ws.close();
+    } catch {
+      // Already closed.
+    }
+    this.outbox.length = 0;
+    this.role = null;
+    this.ws = this.connect();
   }
 
   onNet(cb: NetCb): void {
@@ -72,6 +100,9 @@ export class RoomSocket {
   }
   onClose(cb: () => void): void {
     this.closeCbs.push(cb);
+  }
+  onOpen(cb: () => void): void {
+    this.openCbs.push(cb);
   }
 
   sendNet(msg: NetMessage): void {

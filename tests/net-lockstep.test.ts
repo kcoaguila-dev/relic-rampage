@@ -84,6 +84,50 @@ describe("lockstep gate (design §8)", () => {
     expect(hashWorld(pair.host.state)).toBe(hashWorld(pair.guest.state));
   }, 60000);
 
+  it("competing decisions: both players choose the same portal differently — host wins the tie, the loser goes stale, worlds stay identical", () => {
+    const ta = new FakeTransport(); const tb = new FakeTransport();
+    ta.peer = tb; tb.peer = ta;
+    let guestChoice = "vault"; // the guest races the first portal with a different pick
+    const hostPolicy = (state: WorldState): NetCommand | null => {
+      if (state.phase === "portal_choice") return { cmd: "portal", value: "next" };
+      if (state.phase === "fate_temple") { const o = state.fateOffers[0]; return o ? { cmd: "fate", value: o } : null; }
+      return null;
+    };
+    const guestPolicy = (state: WorldState): NetCommand | null => {
+      if (state.phase === "portal_choice") return { cmd: "portal", value: guestChoice };
+      return null;
+    };
+    const host = new LockstepSession({ seed: 4242, localIndex: 0, transport: ta, commandPolicy: hostPolicy });
+    const guest = new LockstepSession({ seed: 4242, localIndex: 1, transport: tb, commandPolicy: guestPolicy });
+    for (const s of [host, guest]) for (const p of s.state.players) p.nukes = 1000;
+
+    let portalsResolved = 0;
+    let wasChoice = false;
+    let arenaAtFirstChoice = -1;
+    for (let r = 0; r < 10000 && portalsResolved < 2; r++) {
+      for (const s of [host, guest]) for (const p of s.state.players) if (p.hp <= 20) p.hp = 100;
+      host.advance(scriptedInput(0, r));
+      guest.advance(scriptedInput(1, r));
+      ta.pump(); tb.pump();
+      const inChoice = host.state.phase === "portal_choice";
+      if (inChoice && !wasChoice) arenaAtFirstChoice = host.state.arenaIndex;
+      if (wasChoice && !inChoice) {
+        portalsResolved++;
+        // The host's "next" must have won BOTH times: combat in the next
+        // arena — never the guest's stale "vault" (bonus_vault phase).
+        expect(host.state.phase).toBe("combat");
+        expect(host.state.arenaIndex).toBe(arenaAtFirstChoice + 1);
+        expect(hashWorld(host.state)).toBe(hashWorld(guest.state));
+        guestChoice = "next"; // second portal: no race, fresh decision only
+      }
+      wasChoice = inChoice;
+    }
+    expect(portalsResolved).toBe(2);
+    expect(host.desyncedAt).toBeNull();
+    expect(guest.desyncedAt).toBeNull();
+    expect(hashWorld(host.state)).toBe(hashWorld(guest.state));
+  }, 60000);
+
   it("desync is detected by hash comparison and snapshot resync re-converges both worlds", () => {
     const pair = makePair(1);
     runRounds(pair, 600);

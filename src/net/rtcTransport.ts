@@ -17,6 +17,8 @@ export interface RtcTransportOptions {
   /** Injectable for tests; defaults to a real RTCPeerConnection. */
   pcFactory?: (config: RTCConfiguration) => RTCPeerConnection;
   onStatus?: (status: RtcStatus) => void;
+  /** Peer presence from the relay's sys events (join = true, leave = false). */
+  onPeerEvent?: (joined: boolean) => void;
 }
 
 const DEFAULT_ICE: RTCIceServer[] = [
@@ -29,10 +31,17 @@ export class RtcTransport implements InputTransport {
   private readonly iceServers: RTCIceServer[];
   private readonly pcFactory: (config: RTCConfiguration) => RTCPeerConnection;
   private readonly onStatus: RtcTransportOptions["onStatus"];
+  private readonly onPeerEvent: RtcTransportOptions["onPeerEvent"];
   private pc: RTCPeerConnection | null = null;
   private dc: RTCDataChannel | null = null;
   private dcOpen = false;
   private cb: ((msg: NetMessage) => void) | null = null;
+  /** Game messages that arrive before the session registers its callback
+   *  (the lobby creates the transport first; the host's start signal makes
+   *  the guest create its session AFTER the host's prefill is already in
+   *  flight). Dropping them would lose input ticks 0-2 forever — the
+   *  redundancy window only re-sends the last 3 — so queue and flush. */
+  private earlyQueue: NetMessage[] = [];
   private pendingIce: RTCIceCandidateInit[] = [];
   private statusValue: RtcStatus = "waiting";
 
@@ -41,16 +50,52 @@ export class RtcTransport implements InputTransport {
     this.iceServers = opts.iceServers ?? DEFAULT_ICE;
     this.pcFactory = opts.pcFactory ?? ((config) => new RTCPeerConnection(config));
     this.onStatus = opts.onStatus;
+    this.onPeerEvent = opts.onPeerEvent;
     this.room.onSignal((msg) => void this.handleSignal(msg));
     this.room.onSys((msg) => {
-      if (msg.event === "peer-joined" && this.room.role === "host") {
-        this.setStatus("connecting");
-        void this.startNegotiation();
+      if (msg.event === "peer-joined") {
+        this.onPeerEvent?.(true);
+        if (this.room.role === "host") {
+          this.setStatus("connecting");
+          void this.startNegotiation();
+        }
       }
-      if (msg.event === "peer-left" && this.statusValue === "p2p") this.setStatus("relay");
+      if (msg.event === "peer-left") {
+        // The peer connection is dead either way — tear it down so a rejoin
+        // renegotiates from scratch instead of reusing a corpse (N4).
+        this.teardownPeer();
+        this.onPeerEvent?.(false);
+        if (this.statusValue !== "closed") this.setStatus("waiting");
+      }
     });
-    this.room.onNet((msg) => this.cb?.(msg)); // fallback path, inbound
-    this.room.onClose(() => this.setStatus("closed"));
+    this.room.onNet((msg) => this.deliver(msg)); // fallback path, inbound
+    this.room.onClose(() => {
+      // Our own socket dropped: the peer connection's other end is gone (or
+      // about to be replaced by our reconnect) — a fresh negotiation must
+      // start from a fresh RTCPeerConnection, never a reused one.
+      this.teardownPeer();
+      this.setStatus("closed");
+    });
+    this.room.onOpen(() => {
+      if (this.statusValue === "closed") this.setStatus("waiting");
+    });
+  }
+
+  private teardownPeer(): void {
+    try {
+      this.dc?.close();
+    } catch {
+      // Already closed.
+    }
+    try {
+      this.pc?.close();
+    } catch {
+      // Already closed.
+    }
+    this.dc = null;
+    this.pc = null;
+    this.dcOpen = false;
+    this.pendingIce = [];
   }
 
   get status(): RtcStatus {
@@ -73,6 +118,8 @@ export class RtcTransport implements InputTransport {
 
   onMessage(cb: (msg: NetMessage) => void): void {
     this.cb = cb;
+    const queued = this.earlyQueue.splice(0);
+    for (const msg of queued) cb(msg);
   }
 
   close(): void {
@@ -128,8 +175,13 @@ export class RtcTransport implements InputTransport {
         return;
       }
       const net = NetMessageSchema.safeParse(parsed);
-      if (net.success) this.cb?.(net.data);
+      if (net.success) this.deliver(net.data);
     };
+  }
+
+  private deliver(msg: NetMessage): void {
+    if (this.cb) this.cb(msg);
+    else if (this.earlyQueue.length < 600) this.earlyQueue.push(msg);
   }
 
   private async startNegotiation(): Promise<void> {

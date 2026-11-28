@@ -24,6 +24,11 @@ export interface LockstepOptions {
 }
 
 const HASH_EVERY = 60;
+/** Ticks between a choice being made and it applying, on every client. Must
+ *  comfortably exceed real delivery latency: a client applies the earliest
+ *  command it knows at its atTick, so a slower-arriving earlier command is
+ *  the one race this constant has to outrun. */
+const COMMAND_LEAD = 8;
 
 export class LockstepSession {
   state: WorldState;
@@ -40,7 +45,7 @@ export class LockstepSession {
   private nextLocalTick = 0;
   private readonly ownHashes = new Map<number, string>();
   private readonly remoteHashes = new Map<number, string>();
-  private readonly pendingCommands: { cmd: NetCommand; atTick: number }[] = [];
+  private readonly pendingCommands: { cmd: NetCommand; atTick: number; mine: boolean }[] = [];
   private commandSentForTick = -1;
 
   constructor(opts: LockstepOptions) {
@@ -86,7 +91,7 @@ export class LockstepSession {
         break;
       }
       case "command":
-        this.pendingCommands.push({ cmd: { cmd: msg.cmd, value: msg.value }, atTick: msg.atTick });
+        this.pendingCommands.push({ cmd: { cmd: msg.cmd, value: msg.value }, atTick: msg.atTick, mine: false });
         break;
       case "snapshot":
         this.applyResync(msg.snap);
@@ -116,10 +121,11 @@ export class LockstepSession {
       // stall rather than step past a boundary we cannot yet honor — applying a
       // late command even one tick late forks the RNG and the worlds diverge.
       if (this.state.phase === "portal_choice" || this.state.phase === "fate_temple") {
+        this.dropStaleCommands();
         this.maybeSendCommand();
-        const dueIdx = this.pendingCommands.findIndex((pc) => pc.atTick <= this.stepTick);
+        const dueIdx = this.dueCommandIndex();
         if (dueIdx >= 0) {
-          const pc = this.pendingCommands[dueIdx] as { cmd: NetCommand; atTick: number };
+          const pc = this.pendingCommands[dueIdx] as { cmd: NetCommand; atTick: number; mine: boolean };
           this.pendingCommands.splice(dueIdx, 1);
           const rng = Rng.fromState(this.state.rngState);
           if (pc.cmd.cmd === "portal") choosePortal(this.state, pc.cmd.value as "next" | "fate" | "vault", rng, []);
@@ -153,15 +159,45 @@ export class LockstepSession {
     if (remote !== undefined && remote !== h) this.flagDesync(this.state.tick);
   }
 
+  /** Either player may decide a choice phase (design §10.3). If both decide in
+   *  the same window, both clients must pick the SAME winner or the worlds
+   *  fork: earliest atTick wins, ties go to the host player's command. Each
+   *  client can compute this identically — it knows its own index and which
+   *  pending commands are its own. A command that lost stays queued but goes
+   *  stale (dropStaleCommands) and can never poison a later phase. */
+  private dueCommandIndex(): number {
+    let best = -1;
+    let bestOrigin = Infinity;
+    for (let i = 0; i < this.pendingCommands.length; i++) {
+      const pc = this.pendingCommands[i] as { cmd: NetCommand; atTick: number; mine: boolean };
+      if (pc.atTick > this.stepTick) continue;
+      const origin = pc.mine ? this.localIndex : 1 - this.localIndex;
+      if (best < 0 || pc.atTick < (this.pendingCommands[best] as { atTick: number }).atTick || (pc.atTick === (this.pendingCommands[best] as { atTick: number }).atTick && origin < bestOrigin)) {
+        best = i;
+        bestOrigin = origin;
+      }
+    }
+    return best;
+  }
+
+  private dropStaleCommands(): void {
+    for (let i = this.pendingCommands.length - 1; i >= 0; i--) {
+      if ((this.pendingCommands[i] as { atTick: number }).atTick < this.stepTick - COMMAND_LEAD) {
+        this.pendingCommands.splice(i, 1);
+      }
+    }
+  }
+
   private maybeSendCommand(): void {
     if (!this.commandPolicy) return;
     if (this.state.phase !== "portal_choice" && this.state.phase !== "fate_temple") return;
     if (this.commandSentForTick === this.state.tick) return;
+    if (this.pendingCommands.length > 0) return; // a decision for this phase is already in hand
     const cmd = this.commandPolicy(this.state);
     if (!cmd) return;
     this.commandSentForTick = this.state.tick;
-    const atTick = this.stepTick + 8; // COMMAND_LEAD: comfortably past the peer's barrier stall point
-    this.pendingCommands.push({ cmd, atTick });
+    const atTick = this.stepTick + COMMAND_LEAD;
+    this.pendingCommands.push({ cmd, atTick, mine: true });
     this.transport.send({ type: "command", cmd: cmd.cmd, value: cmd.value, atTick });
   }
 
