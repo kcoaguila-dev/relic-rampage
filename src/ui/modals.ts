@@ -1,5 +1,6 @@
 import type { WorldState } from "../sim/types.js";
 import { FATES } from "../data/fates.js";
+import { fateIconImg } from "../render/sprites.js";
 
 export function runSummaryHtml(state: WorldState): string {
   const mins = Math.floor(state.tick / 3600); const secs = Math.floor((state.tick % 3600) / 60);
@@ -47,7 +48,7 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
   }
   if (state.phase === "fate_temple") {
     el.style.display = "flex";
-    const buttons = state.fateOffers.map((f) => `<button data-fate="${f}"><b>${FATES[f].icon} ${FATES[f].name}</b><br/><small>${FATES[f].description}</small></button>`).join("");
+    const buttons = state.fateOffers.map((f) => `<button data-fate="${f}"><b>${fateIconImg(f, 28)} ${FATES[f].icon} ${FATES[f].name}</b><br/><small>${FATES[f].description}</small></button>`).join("");
     el.innerHTML = `<div class="card"><h2>Room of Fate</h2>${buttons}</div>`;
     el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => actions.chooseFate(b.getAttribute("data-fate") ?? "")));
     return "fate_temple";

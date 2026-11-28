@@ -194,7 +194,7 @@ async function boot(): Promise<void> {
         } else {
           events = stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)));
         }
-        renderer.handleEvents(events, now);
+        renderer.handleEvents(events, now, state);
         // Rifle fire SFX is event-adjacent: poll fire state via projectile spawn is internal; use a light tick sound only on hits/kills/dash.
         synth.handle(events, state.shared.multiplierTier);
         if (!online && events.some((e) => e.type === "CHECKPOINT_SAVED") && state.lastSnapshot) saveCheckpoint(state.lastSnapshot);

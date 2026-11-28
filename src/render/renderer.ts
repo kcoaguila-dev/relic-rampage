@@ -1,8 +1,10 @@
-import { Application, Container, Graphics } from "pixi.js";
+import { Application, Container, Graphics, Sprite, TilingSprite, type Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE, type SimEvent, type WorldState } from "../sim/types.js";
 import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
-import { PALETTE } from "./palette.js";
+import { PALETTE, isColorblindActive } from "./palette.js";
 import { Camera } from "./camera.js";
+import { getSpriteTexture, loadSprites, spriteKeyForEnemy, spriteKeyForPickup, weaponKeyFor, type SpriteKey } from "./sprites.js";
+import { DecalBuffer } from "./decals.js";
 
 interface Ghost { x: number; y: number; ttl: number; }
 
@@ -17,16 +19,25 @@ export class Renderer {
   debugOverlay = false;
   readonly app = new Application();
   readonly camera = new Camera();
+  /** Persistent floor decals (render-only aftermath, capped, per-arena). */
+  readonly decals = new DecalBuffer();
   private readonly world = new Container();
   private readonly gfx = new Graphics();
-  private readonly fx = new Graphics(); // separate layer: Pixi arc() on the shared path drew a stray line from (0,0)
+  private readonly spriteLayer = new Container();
+  private readonly fx = new Graphics(); // top layer (above sprites): Pixi arc() on the shared path drew a stray line from (0,0)
   private readonly ghosts: Ghost[] = [];
+  private readonly pools = new Map<SpriteKey, Sprite[]>();
+  private readonly cursors = new Map<SpriteKey, number>();
+  private readonly seenProjectiles = new Set<number>();
+  private floorTile: TilingSprite | null = null;
+  private lastArenaKey = "";
   scale = 1; offsetX = 0; offsetY = 0;
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ background: PALETTE.floor, antialias: true, resizeTo: window });
     parent.appendChild(this.app.canvas);
     this.app.stage.addChild(this.world);
-    this.world.addChild(this.gfx); this.world.addChild(this.fx);
+    this.world.addChild(this.gfx); this.world.addChild(this.spriteLayer); this.world.addChild(this.fx);
+    loadSprites(); // fire-and-forget: boot never waits, missing PNGs fall back to vector shapes
     this.resize();
     window.addEventListener("resize", () => this.resize());
   }
@@ -34,6 +45,32 @@ export class Renderer {
     this.scale = Math.min(window.innerWidth / ARENA_WIDTH, window.innerHeight / ARENA_HEIGHT);
     this.offsetX = (window.innerWidth - ARENA_WIDTH * this.scale) / 2;
     this.offsetY = (window.innerHeight - ARENA_HEIGHT * this.scale) / 2;
+  }
+  /** Pooled sprite acquisition: one Sprite per (key, frame-slot). Sprites not
+   *  re-acquired this frame are hidden by endSprites(). */
+  private acquire(key: SpriteKey, tex: Texture): Sprite {
+    const idx = this.cursors.get(key) ?? 0;
+    this.cursors.set(key, idx + 1);
+    let pool = this.pools.get(key);
+    if (!pool) { pool = []; this.pools.set(key, pool); }
+    let s = pool[idx];
+    if (!s) {
+      s = new Sprite(tex);
+      s.anchor.set(0.5);
+      pool[idx] = s;
+      this.spriteLayer.addChild(s);
+    }
+    s.texture = tex;
+    s.visible = true;
+    s.alpha = 1; s.tint = 0xffffff; s.rotation = 0;
+    return s;
+  }
+  private beginSprites(): void { this.cursors.clear(); }
+  private endSprites(): void {
+    for (const [key, pool] of this.pools) {
+      const used = this.cursors.get(key) ?? 0;
+      for (let i = used; i < pool.length; i++) { const s = pool[i]; if (s) s.visible = false; }
+    }
   }
   /** F3 overlay: hitboxes for every entity + flow-field direction arrows per tile. */
   private drawDebug(state: WorldState): void {
@@ -59,17 +96,44 @@ export class Renderer {
     const s = this.viewScale || this.scale;
     return [(sx - (this.viewX || this.offsetX) - this.camera.offsetX * s) / s, (sy - (this.viewY || this.offsetY) - this.camera.offsetY * s) / s];
   }
-  handleEvents(events: readonly SimEvent[], now: number): void {
+  handleEvents(events: readonly SimEvent[], now: number, state?: WorldState): void {
     for (const e of events) {
-      if (e.type === "ENEMY_KILLED") { this.camera.addTrauma(0.25); this.camera.hitstop(20, now); }
+      if (e.type === "ENEMY_KILLED") {
+        this.camera.addTrauma(0.25); this.camera.hitstop(20, now);
+        this.decals.push({ kind: "splat", x: e.x, y: e.y, angle: 0, seed: e.enemyId });
+      }
       if (e.type === "PLAYER_HURT") this.camera.addTrauma(0.45);
       if (e.type === "PLAYER_DASH") this.camera.addTrauma(0.12);
-      if (e.type === "NUKE_TRIGGERED") { this.camera.addTrauma(1); this.camera.hitstop(45, now); }
+      if (e.type === "NUKE_TRIGGERED") {
+        this.camera.addTrauma(1); this.camera.hitstop(45, now);
+        const p = state?.players[e.playerId];
+        if (p) this.decals.push({ kind: "scorch", x: p.x, y: p.y, angle: 0, seed: 977 });
+      }
+    }
+  }
+  private drawDecals(g: Graphics): void {
+    for (const d of this.decals.all) {
+      if (d.kind === "casing") {
+        const c = Math.cos(d.angle), s = Math.sin(d.angle);
+        g.poly([d.x - 3 * c, d.y - 3 * s, d.x + 3 * c, d.y + 3 * s, d.x + 3 * c - s, d.y + 3 * s + c, d.x - 3 * c - s, d.y - 3 * s + c])
+          .fill({ color: PALETTE.multiplier, alpha: 0.75 });
+      } else if (d.kind === "splat") {
+        const r = 9 + (d.seed % 7);
+        g.circle(d.x, d.y, r).fill({ color: PALETTE.enemy, alpha: 0.28 });
+        g.circle(d.x + (d.seed % 13) - 6, d.y + (d.seed % 11) - 5, r * 0.45).fill({ color: PALETTE.enemy, alpha: 0.22 });
+      } else {
+        g.circle(d.x, d.y, 46 + (d.seed % 17)).fill({ color: 0x05060a, alpha: 0.5 });
+        g.circle(d.x, d.y, 26).fill({ color: 0x05060a, alpha: 0.45 });
+      }
     }
   }
   private viewScale = 0; private viewX = 0; private viewY = 0;
   render(state: WorldState, dtSeconds: number): void {
     this.camera.update(dtSeconds);
+    // Decals live for one arena: a new act/arena starts with a clean floor.
+    const arenaKey = `${state.actIndex}:${state.arenaIndex}`;
+    if (this.lastArenaKey !== "" && this.lastArenaKey !== arenaKey) this.decals.clear();
+    this.lastArenaKey = arenaKey;
     // Dynamic bounding-box camera for co-op: fit all players (+padding), clamped to the arena view.
     let targetScale = this.scale, targetX = this.offsetX, targetY = this.offsetY;
     if (state.players.length > 1) {
@@ -97,38 +161,92 @@ export class Renderer {
     this.world.x = this.viewX + this.camera.offsetX * this.viewScale;
     this.world.y = this.viewY + this.camera.offsetY * this.viewScale;
     const g = this.gfx; g.clear(); this.fx.clear();
-    g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(PALETTE.floor);
-    g.setStrokeStyle({ width: 1, color: PALETTE.grid });
-    for (let x = 0; x <= ARENA_WIDTH; x += 48) { g.moveTo(x, 0); g.lineTo(x, ARENA_HEIGHT); }
-    for (let y = 0; y <= ARENA_HEIGHT; y += 48) { g.moveTo(0, y); g.lineTo(ARENA_WIDTH, y); }
-    g.stroke();
+    this.beginSprites();
+    // Floor: tiled sprite when loaded, else the flat vector floor + grid.
+    const floorTex = getSpriteTexture("tile_floor");
+    if (floorTex) {
+      if (!this.floorTile) {
+        this.floorTile = new TilingSprite({ texture: floorTex, width: ARENA_WIDTH, height: ARENA_HEIGHT });
+        this.world.addChildAt(this.floorTile, 0);
+      }
+      this.floorTile.visible = true;
+    } else {
+      if (this.floorTile) this.floorTile.visible = false;
+      g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(PALETTE.floor);
+      g.setStrokeStyle({ width: 1, color: PALETTE.grid });
+      for (let x = 0; x <= ARENA_WIDTH; x += 48) { g.moveTo(x, 0); g.lineTo(x, ARENA_HEIGHT); }
+      for (let y = 0; y <= ARENA_HEIGHT; y += 48) { g.moveTo(0, y); g.lineTo(ARENA_WIDTH, y); }
+      g.stroke();
+    }
     for (const o of state.obstacles) {
       const alpha = o.destructible ? 0.45 + 0.55 * (o.hp / Math.max(1, o.maxHp)) : 1;
       g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? PALETTE.cover : PALETTE.wall, alpha });
     }
     g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({ width: 4, color: PALETTE.wall });
+    this.drawDecals(g);
+    // Shell casings: there is no PLAYER_SHOOT SimEvent, so casings are derived
+    // render-side from the first frame a friendly projectile is seen (near
+    // its owner's muzzle). Cosmetic only; the sim is untouched.
+    if (this.seenProjectiles.size > 4096) this.seenProjectiles.clear();
+    for (const pr of state.projectiles) {
+      if (!pr.friendly || this.seenProjectiles.has(pr.id)) continue;
+      this.seenProjectiles.add(pr.id);
+      const spd = Math.hypot(pr.vx, pr.vy) || 1;
+      this.decals.push({ kind: "casing", x: pr.x - (pr.vx / spd) * 26 + (pr.vy / spd) * 8, y: pr.y - (pr.vy / spd) * 26 - (pr.vx / spd) * 8, angle: Math.atan2(pr.vy, pr.vx), seed: pr.id });
+    }
     // Dash ghost trail (render-side history)
     for (const p of state.players) if (p.iframeTicks > 0 && p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, ttl: 0.25 });
     if (this.debugOverlay) this.drawDebug(state);
+    const playerTex = getSpriteTexture("player");
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const gh = this.ghosts[i]; if (!gh) continue; gh.ttl -= dtSeconds;
       if (gh.ttl <= 0) { this.ghosts.splice(i, 1); continue; }
-      g.circle(gh.x, gh.y, 20).fill({ color: PALETTE.player, alpha: 0.35 * (gh.ttl / 0.25) });
+      const a = 0.35 * (gh.ttl / 0.25);
+      if (playerTex) {
+        const s = this.acquire("player", playerTex);
+        s.position.set(gh.x, gh.y); s.width = 52; s.height = 52; s.alpha = a; s.tint = PALETTE.player;
+      } else {
+        g.circle(gh.x, gh.y, 20).fill({ color: PALETTE.player, alpha: a });
+      }
     }
     for (const pk of state.pickups) {
+      const pkTex = getSpriteTexture(spriteKeyForPickup(pk.kind));
+      if (pkTex) {
+        const key = spriteKeyForPickup(pk.kind) as SpriteKey;
+        const s = this.acquire(key, pkTex);
+        const bob = Math.sin(state.tick / 9 + pk.id * 1.3) * 2.5;
+        const pulse = 1 + 0.08 * Math.sin(state.tick / 7 + pk.id);
+        s.position.set(pk.x, pk.y + bob); s.width = 28 * pulse; s.height = 28 * pulse;
+        continue;
+      }
       if (pk.kind === "gem") g.circle(pk.x, pk.y, 7).fill(PALETTE.gem);
       else if (pk.kind === "heart") { g.circle(pk.x, pk.y, 9).fill(PALETTE.heart); g.rect(pk.x - 2, pk.y - 6, 4, 12).fill(0xffffff); g.rect(pk.x - 6, pk.y - 2, 12, 4).fill(0xffffff); }
       else if (pk.kind === "key") g.circle(pk.x, pk.y, 8).fill(PALETTE.key);
       else if (pk.kind === "nuke") g.circle(pk.x, pk.y, 10).fill(PALETTE.key).stroke({ width: 2, color: 0xffffff });
       else g.rect(pk.x - 10, pk.y - 10, 20, 20).fill(PALETTE.multiplier).stroke({ width: 2, color: 0xffffff });
     }
-    const kindColor: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem };
+    const kindColor: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite };
     for (const e of state.enemies) {
       const flash = e.hitFlashTicks > 0;
-      g.circle(e.x, e.y, e.radius).fill(flash ? 0xffffff : (kindColor[e.kind] ?? PALETTE.enemy));
-      if (e.shieldHp > 0) g.circle(e.x, e.y, e.radius + 5).stroke({ width: 3, color: PALETTE.shield });
-      if (e.markedTicks > 0) g.circle(e.x, e.y, e.radius + 9).stroke({ width: 2, color: PALETTE.multiplier });
-      if (e.hp < e.maxHp) g.rect(e.x - e.radius, e.y - e.radius - 10, e.radius * 2 * Math.max(0, e.hp / e.maxHp), 4).fill(PALETTE.enemy);
+      const eTex = getSpriteTexture(spriteKeyForEnemy(e.kind, state.actIndex));
+      if (eTex) {
+        const key = spriteKeyForEnemy(e.kind, state.actIndex) as SpriteKey;
+        const s = this.acquire(key, eTex);
+        const wobble = 1 + 0.045 * Math.sin(state.tick / 5 + e.id * 1.7);
+        const pulse = e.kind === "totem" ? 1 + 0.06 * Math.sin(state.tick / 8) : wobble;
+        const size = e.radius * 2 * 1.3 * pulse;
+        s.position.set(e.x, e.y); s.width = size; s.height = size;
+        s.rotation = e.kind === "totem" ? 0 : (Math.hypot(e.vx, e.vy) > 1 ? Math.atan2(e.vy, e.vx) : s.rotation);
+        // Hit flash on a textured sprite: white overlay on the top layer
+        // (tinting a sprite to 0xFFFFFF is its identity, so it can't flash).
+        if (flash) this.fx.circle(e.x, e.y, e.radius).fill({ color: 0xffffff, alpha: 0.55 });
+        if (isColorblindActive()) this.fx.circle(e.x, e.y, e.radius + 3).stroke({ width: 3, color: kindColor[e.kind] ?? PALETTE.enemy });
+      } else {
+        g.circle(e.x, e.y, e.radius).fill(flash ? 0xffffff : (kindColor[e.kind] ?? PALETTE.enemy));
+      }
+      if (e.shieldHp > 0) this.fx.circle(e.x, e.y, e.radius + 5).stroke({ width: 3, color: PALETTE.shield });
+      if (e.markedTicks > 0) this.fx.circle(e.x, e.y, e.radius + 9).stroke({ width: 2, color: PALETTE.multiplier });
+      if (e.hp < e.maxHp) this.fx.rect(e.x - e.radius, e.y - e.radius - 10, e.radius * 2 * Math.max(0, e.hp / e.maxHp), 4).fill(PALETTE.enemy);
     }
     for (const pr of state.projectiles) {
       if (pr.lifeTicks <= 0) continue;
@@ -140,7 +258,12 @@ export class Renderer {
     for (const p of state.players) {
       const color = playerColors[p.id % playerColors.length] ?? PALETTE.player;
       if (p.downed) {
-        g.circle(p.x, p.y, PLAYER_RADIUS).fill({ color: PALETTE.downed, alpha: 0.7 });
+        if (playerTex) {
+          const s = this.acquire("player", playerTex);
+          s.position.set(p.x, p.y); s.width = 52; s.height = 52; s.alpha = 0.7; s.tint = PALETTE.downed;
+        } else {
+          g.circle(p.x, p.y, PLAYER_RADIUS).fill({ color: PALETTE.downed, alpha: 0.7 });
+        }
         this.fx.circle(p.x, p.y, 36).stroke({ width: 2, color, alpha: 0.35 });
         // moveTo the arc's start point first: Pixi connects an arc to the path's
         // current point, which is (0,0) on a freshly cleared Graphics — that
@@ -151,16 +274,33 @@ export class Renderer {
         this.fx.arc(p.x, p.y, 36, -Math.PI / 2, -Math.PI / 2 + (p.reviveProgressTicks / 150) * Math.PI * 2).stroke({ width: 6, color });
         continue;
       }
-      g.circle(p.x, p.y, 20).fill(color);
-      g.circle(p.x, p.y, 8).fill(PALETTE.playerCore);
-      // Gun barrel as a filled quad (path-free): the moveTo/lineTo version could
-      // still emit a (0,0)-origin segment on the death frame in Pixi v8, even with
-      // the aim normalized — a polygon shape instruction cannot.
-      const bp = barrelEndpoint(p.x, p.y, p.aimX, p.aimY);
-      const ux = (bp[0] - p.x) / 34, uy = (bp[1] - p.y) / 34; // unit aim (barrel is 34 long)
-      const px = -uy * 1.5, py = ux * 1.5; // perpendicular half-width
-      if (ux !== 0 || uy !== 0) this.fx.poly([p.x + px, p.y + py, bp[0] + px, bp[1] + py, bp[0] - px, bp[1] - py, p.x - px, p.y - py]).fill(color);
-      if (p.hp < p.maxHp) g.rect(p.x - 20, p.y - 32, 40 * Math.max(0, p.hp / p.maxHp), 4).fill(color);
+      const aimLen = Math.hypot(p.aimX, p.aimY);
+      const aimAngle = aimLen > 0.001 ? Math.atan2(p.aimY, p.aimX) : 0;
+      if (playerTex) {
+        const s = this.acquire("player", playerTex);
+        s.position.set(p.x, p.y); s.width = 52; s.height = 52; s.rotation = aimAngle;
+        if (p.id === 0) s.tint = 0xffffff; else s.tint = color; // co-op partners keep their identity tint
+        // Detached weapon sprite, riding ahead of the hero along the aim.
+        const wKey = weaponKeyFor(p.tempWeaponId);
+        const wTex = getSpriteTexture(wKey);
+        if (wTex && aimLen > 0.001) {
+          const w = this.acquire(wKey, wTex);
+          w.position.set(p.x + Math.cos(aimAngle) * 24, p.y + Math.sin(aimAngle) * 24);
+          w.width = 42; w.height = 21; w.rotation = aimAngle;
+        }
+      } else {
+        g.circle(p.x, p.y, 20).fill(color);
+        g.circle(p.x, p.y, 8).fill(PALETTE.playerCore);
+        // Gun barrel as a filled quad (path-free): the moveTo/lineTo version could
+        // still emit a (0,0)-origin segment on the death frame in Pixi v8, even with
+        // the aim normalized — a polygon shape instruction cannot.
+        const bp = barrelEndpoint(p.x, p.y, p.aimX, p.aimY);
+        const ux = (bp[0] - p.x) / 34, uy = (bp[1] - p.y) / 34; // unit aim (barrel is 34 long)
+        const px = -uy * 1.5, py = ux * 1.5; // perpendicular half-width
+        if (ux !== 0 || uy !== 0) this.fx.poly([p.x + px, p.y + py, bp[0] + px, bp[1] + py, bp[0] - px, bp[1] - py, p.x - px, p.y - py]).fill(color);
+      }
+      if (p.hp < p.maxHp) this.fx.rect(p.x - 20, p.y - 32, 40 * Math.max(0, p.hp / p.maxHp), 4).fill(color);
     }
+    this.endSprites();
   }
 }

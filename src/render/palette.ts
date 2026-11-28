@@ -13,6 +13,11 @@ const COLORBLIND_PALETTE: Palette = {
 };
 export const PALETTE: Palette = { ...DEFAULT_PALETTE };
 export type PalettePreset = "default" | "colorblind";
+let activePreset: PalettePreset = "default";
 export function applyPalette(preset: PalettePreset): void {
+  activePreset = preset;
   Object.assign(PALETTE, preset === "colorblind" ? COLORBLIND_PALETTE : DEFAULT_PALETTE);
 }
+/** Which preset is live — the sprite renderer uses it to add high-contrast
+ *  rings around enemy sprites (tints alone can't recolor baked PNG art). */
+export function isColorblindActive(): boolean { return activePreset === "colorblind"; }
