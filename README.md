@@ -1,4 +1,4 @@
-# Relic Rampage
+# Hex & Hollowpoint
 
 A fast, deterministic twin-stick arena shooter for the browser. Clear arenas, ride the
 score multiplier, gamble at the portal — Fate Temple or Bonus Vault — and survive the

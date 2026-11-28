@@ -3,10 +3,10 @@ import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE,
 import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
 import { PALETTE, isColorblindActive } from "./palette.js";
 import { Camera } from "./camera.js";
-import { getSpriteTexture, loadSprites, spriteKeyForEnemy, spriteKeyForPickup, weaponKeyFor, type SpriteKey } from "./sprites.js";
+import { getSpriteTexture, loadSprites, playerKeyFor, spriteKeyForEnemy, spriteKeyForPickup, weaponKeyFor, type SpriteKey } from "./sprites.js";
 import { DecalBuffer } from "./decals.js";
 
-interface Ghost { x: number; y: number; ttl: number; }
+interface Ghost { x: number; y: number; ttl: number; pid: number; }
 
 /** Barrel tip 34px from the player along the aim DIRECTION (aim itself is unnormalized). */
 export function barrelEndpoint(x: number, y: number, aimX: number, aimY: number): [number, number] {
@@ -195,15 +195,15 @@ export class Renderer {
       this.decals.push({ kind: "casing", x: pr.x - (pr.vx / spd) * 26 + (pr.vy / spd) * 8, y: pr.y - (pr.vy / spd) * 26 - (pr.vx / spd) * 8, angle: Math.atan2(pr.vy, pr.vx), seed: pr.id });
     }
     // Dash ghost trail (render-side history)
-    for (const p of state.players) if (p.iframeTicks > 0 && p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, ttl: 0.25 });
+    for (const p of state.players) if (p.iframeTicks > 0 && p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, ttl: 0.25, pid: p.id });
     if (this.debugOverlay) this.drawDebug(state);
-    const playerTex = getSpriteTexture("player");
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const gh = this.ghosts[i]; if (!gh) continue; gh.ttl -= dtSeconds;
       if (gh.ttl <= 0) { this.ghosts.splice(i, 1); continue; }
       const a = 0.35 * (gh.ttl / 0.25);
-      if (playerTex) {
-        const s = this.acquire("player", playerTex);
+      const ghTex = getSpriteTexture(playerKeyFor(gh.pid));
+      if (ghTex) {
+        const s = this.acquire(playerKeyFor(gh.pid), ghTex);
         s.position.set(gh.x, gh.y); s.width = 64; s.height = 64; s.alpha = a; s.tint = PALETTE.player;
       } else {
         g.circle(gh.x, gh.y, 20).fill({ color: PALETTE.player, alpha: a });
@@ -257,9 +257,12 @@ export class Renderer {
     const playerColors = [PALETTE.player, PALETTE.gem, PALETTE.multiplier, PALETTE.key];
     for (const p of state.players) {
       const color = playerColors[p.id % playerColors.length] ?? PALETTE.player;
+      // Each co-op seat has its own heroine sprite — no identity tint needed
+      // anymore (that was for when all four shared one sprite).
+      const playerTex = getSpriteTexture(playerKeyFor(p.id));
       if (p.downed) {
         if (playerTex) {
-          const s = this.acquire("player", playerTex);
+          const s = this.acquire(playerKeyFor(p.id), playerTex);
           s.position.set(p.x, p.y); s.width = 64; s.height = 64; s.alpha = 0.7; s.tint = PALETTE.downed;
         } else {
           g.circle(p.x, p.y, PLAYER_RADIUS).fill({ color: PALETTE.downed, alpha: 0.7 });
@@ -280,10 +283,10 @@ export class Renderer {
         // The chibi heroine is a front-facing sprite: she stays upright (with
         // a gentle bob) and only her detached weapon tracks the aim — rotating
         // a front-facing character to the aim angle reads as spinning, not aiming.
-        const s = this.acquire("player", playerTex);
+        const s = this.acquire(playerKeyFor(p.id), playerTex);
         const bob = Math.sin(state.tick / 7 + p.id * 2.1) * 1.6;
         s.position.set(p.x, p.y + bob); s.width = 64; s.height = 64; s.rotation = 0;
-        if (p.id === 0) s.tint = 0xffffff; else s.tint = color; // co-op partners keep their identity tint
+        s.tint = 0xffffff;
         // Detached weapon sprite, riding ahead of the hero along the aim.
         const wKey = weaponKeyFor(p.tempWeaponId);
         const wTex = getSpriteTexture(wKey);

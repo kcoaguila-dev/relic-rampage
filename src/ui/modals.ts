@@ -1,6 +1,6 @@
 import type { WorldState } from "../sim/types.js";
 import { FATES } from "../data/fates.js";
-import { fateIconImg, spriteImg } from "../render/sprites.js";
+import { fateIconImg, playerKeyFor, spriteImg } from "../render/sprites.js";
 
 export function runSummaryHtml(state: WorldState): string {
   const mins = Math.floor(state.tick / 3600); const secs = Math.floor((state.tick % 3600) / 60);
@@ -21,14 +21,14 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
   if (state.gameOver) {
     el.style.display = "flex";
     el.innerHTML = state.campaignWon
-      ? `<div class="card"><div style="text-align:center">${spriteImg("player", 84)}</div><h2>🏆 RUN COMPLETE</h2>${runSummaryHtml(state)}<p>You cleared the campaign. Refresh to start a new run.${actions.hasCheckpoint ? " Or use Continue (bottom-right) to resume from your last Act checkpoint." : ""}</p></div>`
-      : `<div class="card"><div style="text-align:center">${spriteImg("player", 84)}</div><h2>💀 RUN OVER</h2>${runSummaryHtml(state)}<p>Refresh to start a new run.${actions.hasCheckpoint ? " Or use Continue (bottom-right) to resume from your last Act checkpoint." : ""}</p></div>`;
+      ? `<div class="card"><div style="text-align:center">${spriteImg(playerKeyFor(0), 84)}</div><h2>🏆 RUN COMPLETE</h2>${runSummaryHtml(state)}<p>You cleared the campaign. Refresh to start a new run.${actions.hasCheckpoint ? " Or use Continue (bottom-right) to resume from your last Act checkpoint." : ""}</p></div>`
+      : `<div class="card"><div style="text-align:center">${spriteImg(playerKeyFor(0), 84)}</div><h2>💀 RUN OVER</h2>${runSummaryHtml(state)}<p>Refresh to start a new run.${actions.hasCheckpoint ? " Or use Continue (bottom-right) to resume from your last Act checkpoint." : ""}</p></div>`;
     return "gameover";
   }
   if (state.phase === "victory") {
     el.style.display = "flex";
-    el.innerHTML = `<div class="card"><div style="text-align:center">${spriteImg("player", 84)}</div><h2>🏆 CAMPAIGN COMPLETE!</h2>
-      <p>You beat the Act 3 boss and cleared Relic Rampage.</p>${runSummaryHtml(state)}
+    el.innerHTML = `<div class="card"><div style="text-align:center">${spriteImg(playerKeyFor(0), 84)}</div><h2>🏆 CAMPAIGN COMPLETE!</h2>
+      <p>You beat the Act 3 boss and cleared Hex & Hollowpoint.</p>${runSummaryHtml(state)}
       <button data-action="endless">♾ Enter Endless Overdrive (Act 4+)</button>
       <button data-action="end">🏁 End Run</button></div>`;
     el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {

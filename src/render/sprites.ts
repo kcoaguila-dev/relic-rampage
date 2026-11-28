@@ -18,7 +18,7 @@ export function spriteSource(path: string): string {
  * entity. Boot never waits on sprites: loadSprites() is fire-and-forget.
  */
 export type SpriteKey =
-  | "player" | "swarmer" | "runner" | "spitter" | "brute" | "totem"
+  | "player" | "player2" | "player3" | "player4" | "swarmer" | "runner" | "spitter" | "brute" | "totem"
   | "boss_act1" | "boss_act2" | "boss_act3"
   | "weapon_rifle" | "weapon_minigun" | "weapon_flamethrower" | "weapon_sawblade" | "weapon_railgun"
   | "gem" | "key" | "heart" | "nuke"
@@ -26,6 +26,9 @@ export type SpriteKey =
 
 export const SPRITE_PATHS: Readonly<Record<SpriteKey, string>> = {
   player: "assets/sprites/player.png",
+  player2: "assets/sprites/player2.png",
+  player3: "assets/sprites/player3.png",
+  player4: "assets/sprites/player4.png",
   swarmer: "assets/sprites/swarmer.png",
   runner: "assets/sprites/runner.png",
   spitter: "assets/sprites/spitter.png",
@@ -67,6 +70,23 @@ export function fateIconImg(fate: FateId, size = 20): string {
 /** HTML <img> for any sprite (title lockup, pause card, modal headers). */
 export function spriteImg(key: SpriteKey, size = 48): string {
   return `<img src="${spriteSource(SPRITE_PATHS[key])}" alt="" width="${size}" height="${size}" style="image-rendering:pixelated" onerror="this.style.display='none'"/>`;
+}
+
+/** Each co-op seat has its own heroine: P1 the red-bow adventurer, P2 the
+ *  hooded goggles scout, P3 the witch, P4 the cat-ear headphones gunner
+ *  (Kazuo's own character art — no generations spent). Out-of-range seats
+ *  fall back to P1's sprite. */
+const HERO_KEYS: SpriteKey[] = ["player", "player2", "player3", "player4"];
+/** Which hero sits in which co-op seat. The title screen's hero select puts
+ *  the chosen hero in seat 0; the rest follow in default order. Render-side
+ *  only — the sim never sees hero identity. */
+let heroOrder: number[] = [0, 1, 2, 3];
+export function setHeroOrder(order: number[]): void {
+  heroOrder = order.slice(0, 4);
+}
+export function playerKeyFor(playerId: number): SpriteKey {
+  const hero = heroOrder[playerId] ?? playerId;
+  return HERO_KEYS[hero] ?? "player";
 }
 
 /** Boss sprite cycles with the act: Act 1 Warden, 2 Matriarch, 3 Overlord,

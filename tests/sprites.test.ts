@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  SPRITE_PATHS, FATE_SPRITE_PATHS, bossKeyForAct, fateIconImg, getSpriteTexture,
+  SPRITE_PATHS, FATE_SPRITE_PATHS, bossKeyForAct, fateIconImg, getSpriteTexture, playerKeyFor,
   setSpriteTextureForTest, spriteKeyForEnemy, spriteKeyForPickup, weaponKeyFor,
 } from "../src/render/sprites.js";
 import { DecalBuffer, MAX_DECALS } from "../src/render/decals.js";
@@ -19,6 +19,14 @@ describe("sprite registry (Phase A)", () => {
     // Registry keys match their file names, so a renamed file fails loudly here.
     for (const [key, path] of Object.entries(SPRITE_PATHS)) expect(path).toBe(`assets/sprites/${key}.png`);
     for (const [fate, path] of Object.entries(FATE_SPRITE_PATHS)) expect(path).toBe(`assets/sprites/fate_${fate}.png`);
+  });
+  it("each co-op seat gets its own heroine sprite, out-of-range falls back to P1", () => {
+    expect(playerKeyFor(0)).toBe("player");
+    expect(playerKeyFor(1)).toBe("player2");
+    expect(playerKeyFor(2)).toBe("player3");
+    expect(playerKeyFor(3)).toBe("player4");
+    expect(playerKeyFor(9)).toBe("player");
+    expect(new Set([0, 1, 2, 3].map(playerKeyFor)).size).toBe(4);
   });
   it("boss key cycles acts 1-3 and wraps for Endless acts", () => {
     expect(bossKeyForAct(1)).toBe("boss_act1");

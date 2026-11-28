@@ -90,7 +90,7 @@ describe("Phase 6 polish", () => {
     p.tempWeaponBattery = Math.round((TEMP_WEAPONS["minigun"]?.batteryMax ?? 100) * 1.4); // the exact crash state
     const el = new FakeEl();
     expect(() => renderHud(el as unknown as HTMLElement, s, 60)).not.toThrow();
-    expect(el.innerHTML).toContain("minigun");
+    expect(el.innerHTML).toContain("Minigun"); // HUD shows the weapon display name
     expect(bar10(1.4)).toBe("█".repeat(10));
     expect(bar10(-0.4)).toBe("░".repeat(10));
     expect(bar10(0.5)).toBe("█".repeat(5) + "░".repeat(5));

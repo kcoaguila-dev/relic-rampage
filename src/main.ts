@@ -18,6 +18,8 @@ import { isOnlineLaunch, onlineParamsFromSearch } from "./net/config.js";
 import { newRoomCode } from "./net/signaling.js";
 import { Synth } from "./audio/synth.js";
 import { renderHud } from "./ui/hud.js";
+import { HEROES, heroCardsHtml } from "./ui/title.js";
+import { SPRITE_PATHS, playerKeyFor, setHeroOrder, spriteSource } from "./render/sprites.js";
 
 const seed = 1337;
 const playerCount = Math.min(4, Math.max(1, Number(new URLSearchParams(window.location.search).get("players") ?? "1") || 1));
@@ -75,8 +77,16 @@ async function boot(): Promise<void> {
   applySettings();
   window.addEventListener("keydown", (e) => { if (e.key === "F3") { e.preventDefault(); renderer.debugOverlay = !renderer.debugOverlay; } });
   // Pause overlay (Esc / P): freezes the loop and shows the chibi pause card.
+  // While the title screen is open the pause card stays hidden (titleOpen is
+  // declared here, driven by the title wiring further down).
+  let titleOpen = true;
   const pauseEl = document.getElementById("pause");
-  const setPaused = (v: boolean): void => { paused = v; if (pauseEl) pauseEl.style.display = v ? "flex" : "none"; };
+  const pauseHero = document.getElementById("pause-hero") as HTMLImageElement | null;
+  const setPaused = (v: boolean): void => {
+    paused = v;
+    if (pauseEl) pauseEl.style.display = v && !titleOpen ? "flex" : "none";
+    if (v && pauseHero) pauseHero.src = spriteSource(SPRITE_PATHS[playerKeyFor(0)]);
+  };
   window.addEventListener("keydown", (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === "Escape" || e.code === "KeyP") { e.preventDefault(); setPaused(!paused); }
@@ -138,6 +148,55 @@ async function boot(): Promise<void> {
   });
   btnStartOnline?.addEventListener("click", () => { online?.start(); });
   if (isOnlineLaunch(onlineParams) && onlineParams.room && onlineParams.relay) connectOnline(onlineParams.room, onlineParams.relay);
+  // Title screen / hero select: the world waits behind it (paused). Picking a
+  // hero reseats the co-op order (pick first, the rest in default order);
+  // Solo / Co-op start a fresh world at that player count; Online hands over
+  // to the lobby bar exactly as the pre-title boot did.
+  const titleEl = document.getElementById("title");
+  const cardsEl = document.getElementById("title-cards");
+  let selectedHero = 0;
+  let coopCount = 2;
+  setPaused(true);
+  const renderCards = (): void => { if (cardsEl) cardsEl.innerHTML = heroCardsHtml(selectedHero); };
+  renderCards();
+  cardsEl?.addEventListener("click", (e) => {
+    const card = (e.target as HTMLElement).closest("[data-hero]");
+    if (card) { selectedHero = Number(card.getAttribute("data-hero")); renderCards(); }
+  });
+  const applyHeroPick = (): void => { setHeroOrder([selectedHero, ...HEROES.map((_, i) => i).filter((i) => i !== selectedHero)]); };
+  const closeTitle = (): void => { titleOpen = false; if (titleEl) titleEl.style.display = "none"; };
+  const startRun = (count: number): void => {
+    if (online) { online.leave(); online = null; const sb = document.getElementById("savebar"); if (sb) sb.style.display = ""; }
+    applyHeroPick();
+    state = createWorld(seed, count);
+    closeTitle();
+    setPaused(false);
+  };
+  document.getElementById("btn-solo")?.addEventListener("click", () => startRun(1));
+  document.getElementById("btn-coop")?.addEventListener("click", () => startRun(coopCount));
+  document.getElementById("coop-count")?.addEventListener("click", (e) => {
+    const chip = (e.target as HTMLElement).closest("[data-count]");
+    if (!chip) return;
+    coopCount = Number(chip.getAttribute("data-count"));
+    document.querySelectorAll("#coop-count .chip").forEach((c) => c.classList.toggle("selected", c === chip));
+  });
+  document.getElementById("btn-online-title")?.addEventListener("click", () => { applyHeroPick(); closeTitle(); setPaused(false); });
+  const btnContinueTitle = document.getElementById("btn-continue-title") as HTMLButtonElement | null;
+  if (btnContinueTitle && existing) { btnContinueTitle.style.display = "block"; btnContinueTitle.textContent = `▶ CONTINUE — ACT ${existing.actIndex} CHECKPOINT`; }
+  btnContinueTitle?.addEventListener("click", () => {
+    const snap = loadCheckpoint(); if (!snap) return;
+    applyHeroPick();
+    state = restoreFromSnapshot(snap);
+    closeTitle();
+    setPaused(false);
+  });
+  window.addEventListener("keydown", (e) => {
+    if (!titleOpen) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.code === "KeyA" || e.key === "ArrowLeft") { selectedHero = (selectedHero + HEROES.length - 1) % HEROES.length; renderCards(); }
+    else if (e.code === "KeyD" || e.key === "ArrowRight") { selectedHero = (selectedHero + 1) % HEROES.length; renderCards(); }
+    else if (e.code === "Space" || e.key === "Enter") { e.preventDefault(); startRun(1); }
+  });
   // Phone controls wiring: show the touch layer on first touch, wire DASH/NUKE buttons.
   const touchUi = document.getElementById("touch-ui");
   const stickBase = document.getElementById("stick-base");
@@ -232,6 +291,6 @@ void boot().catch((err: unknown) => {
   // Boot diagnostics: surface the failure on the page itself (visible in screenshots / QA).
   const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   const hudEl = document.getElementById("hud");
-  if (hudEl) hudEl.innerHTML = `<b>💎 RELIC RAMPAGE</b> — BOOT FAILED<br/>${msg}<br/>If this mentions WebGL, this browser/profile has WebGL disabled.`;
+  if (hudEl) hudEl.innerHTML = `<b>🔮 HEX & HOLLOWPOINT</b> — BOOT FAILED<br/>${msg}<br/>If this mentions WebGL, this browser/profile has WebGL disabled.`;
   (window as unknown as { __BOOT_ERROR__?: string }).__BOOT_ERROR__ = msg;
 });
