@@ -1,6 +1,10 @@
 # Online Co-op — Design (v1: deterministic lockstep)
 
-Status: DESIGN ONLY — no code written yet. Author: Muse, 2026-11-28. Decision owner: Kazuo.
+Status: N1 + N2 BUILT (2026-11-28). N1: protocol + lockstep session, gate-tested
+headless. N2: relay (Worker + Durable Object) + WebRTC-first client transports,
+gate-tested against fakes (see §9). Remaining N2 step is deployment, which needs
+Kazuo's Cloudflare account (`relay/README.md` has the 3 commands). Author: Muse,
+2026-11-28. Decision owner: Kazuo.
 
 ## 1. Summary
 
@@ -24,23 +28,39 @@ at the slowest player's pace; ship 2P first.)
 
 ## 2. Roles and transport
 
-- **Relay server**: a dumb WebSocket forwarder. It never sees game state; it only
-  relays messages between the members of a room. Two hosting options, both ¥0:
-  - **Cloudflare Worker + Durable Object** (one object per room) — recommended: free
-    tier, no server to babysit, `wss://` included.
-  - A ~150-line Node `ws` server — simpler to reason about, but needs a host machine.
+- **Transport: WebRTC-first** (decided 2026-11-28, replacing the WS-relay-first
+  sketch). Gameplay inputs travel peer-to-peer over an ordered, reliable
+  RTCDataChannel. The room WebSocket only introduces the players (SDP/ICE
+  signaling) and carries gameplay as a fallback when P2P cannot connect — each
+  message is sent on exactly one path (channel if open, else relay), so nothing
+  arrives twice. Why not relay-only: on the Workers free plan, incoming WS
+  messages to a Durable Object bill at 20:1 against 100k requests/day, so pure
+  relay caps out at roughly 14 room-hours/day (3-tick batched inputs). P2P
+  traffic never touches Cloudflare; the fallback for un-punchable NATs beyond
+  the WS path is Cloudflare TURN (1,000 GB/month free egress; our stream is a
+  few KB/s), wired later only if real play demands it. STUN is free/unlimited
+  (`stun:stun.cloudflare.com:3478`).
+- **Relay server**: a dumb WebSocket forwarder (Cloudflare Worker + Durable
+  Object, one object per room, `relay/` in this repo). It never sees game
+  state; it seats two players and forwards everything verbatim — signaling and
+  NetMessages alike. WebSocket Hibernation makes idle rooms free. The room
+  logic is a pure `RoomCore` (`relay/src/room-core.ts`), unit-tested headless;
+  the DO is a thin adapter over it. Client side: `src/net/signaling.ts`
+  (RoomSocket + demux), `src/net/rtcTransport.ts` (DataChannel + fallback),
+  `src/net/wsTransport.ts` (relay-only transport).
 - **Host**: the player who creates the room. Owns the seed, sends the `start`
   message, and is the snapshot authority for resyncs. (Simulation-wise the host is
   not special — lockstep is symmetric.)
 - **Guest**: joins with a room code, receives seed + build version, confirms ready.
 
-URL shape: `?room=ABCD` joins a room; lobby UI in-page (no router). The existing
+URL shape: `?room=ABCDE&relay=wss://<relay-host>` joins a room (parsed by
+`src/net/config.ts`); lobby UI in-page (no router). The existing
 `?players=N` local co-op mode is untouched and remains the offline path.
 
 ## 3. Session flow
 
 1. Host clicks "Create online room" → relay creates room, returns a 4-letter code.
-2. Host shares the link (`…/relic-rampage-single.html?room=ABCD`) or the code.
+2. Host shares the link (`https://kcoaguila-dev.github.io/relic-rampage/?room=ABCDE&relay=wss://…`) or the code.
 3. Guest opens the link → joins room → both clients exchange `hello`:
    `{ build: <git sha>, version: 1 }`. **Build mismatch = hard stop** with a clear
    message (deterministic lockstep across different builds is meaningless).
@@ -173,18 +193,25 @@ styled like the existing settings panel. No framework, no new dependencies clien
 
 | Step | Work | Gate |
 |---|---|---|
-| N1 | `protocol.ts` + headless lockstep test with fake transport | Test 1–3 green, no UI |
-| N2 | Relay (Cloudflare Worker + DO) + `relay.ts` | Two local clients exchange inputs |
-| N3 | `session.ts` + `main.ts` integration + lobby UI | Full run playable in 2 windows |
-| N4 | Hash cadence, resync, disconnect/reconnect handling | Desync injection passes live |
+| N1 | `protocol.ts` + `session.ts` + headless lockstep test with fake transport | ✅ Done — Tests 1–3 green, no UI |
+| N2 | Relay (Cloudflare Worker + DO) + WebRTC/WS client transports | ✅ Code done — gate tests green (below); deploy pending Kazuo's Cloudflare account |
+| N3 | `main.ts` integration + lobby UI | Full run playable in 2 windows |
+| N4 | Disconnect/reconnect handling (hash cadence + resync already landed in N1) | Desync injection passes live |
 | N5 | Polish: ping display, delay auto-tune, error messages | Kazuo + a partner complete a run |
+
+N2 gate (tests/net-rtc.test.ts, tests/net-relay.test.ts): two LockstepSessions
+over the real RtcTransport + a fake RTCPeerConnection pair stay hash-identical
+for 3,000 ticks with the relay carrying ~no game traffic; with P2P forced dead,
+the same sessions sync over the WS relay path; RoomCore seating/forwarding/
+hibernation-restore are unit-tested directly.
 
 Rough size: N1 ~300 lines + tests, N2 ~250, N3 ~350, N4 ~200, N5 ~100. The sim diff is zero lines.
 
 ## 10. Decisions for Kazuo
 
-1. **Hosting**: Cloudflare Worker (recommended, ¥0, nothing to maintain) vs Node
-   server on a machine of yours.
+1. **Hosting**: ✅ DECIDED 2026-11-28 — Cloudflare Worker + Durable Object,
+   WebRTC-first (Kazuo: "do whats better"). Deployment needs his Cloudflare
+   account (free); `relay/README.md` has the steps.
 2. **Input delay**: fixed 5 ticks, or auto-tune 3–8 (recommended; slightly more code).
 3. **Who may choose at portals**: either player (recommended — first click wins,
    broadcast as a command) vs host only.
