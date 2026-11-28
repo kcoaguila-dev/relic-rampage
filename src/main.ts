@@ -44,6 +44,7 @@ async function boot(): Promise<void> {
   bootStage("boot");
   const parent = document.getElementById("app"); if (!parent) throw new Error("#app missing");
   const hud = document.getElementById("hud");
+  const renderer = new Renderer(); bootStage("renderer-init"); await renderer.init(parent); bootStage("renderer-ready");
   const modal = document.getElementById("modal");
   let lastModalPhase = "";
   // Settings: screen-shake slider + colorblind palette, persisted; F3 toggles the debug overlay
@@ -75,7 +76,7 @@ async function boot(): Promise<void> {
     const file = fileImport.files?.[0]; if (!file) return;
     void importCheckpointFile(file).then((snap) => { saveCheckpoint(snap); state = restoreFromSnapshot(snap); }).catch(() => { window.alert("That save file is invalid or tampered — it was rejected."); });
   });
-  const renderer = new Renderer(); bootStage("renderer-init"); await renderer.init(parent); bootStage("renderer-ready");
+
   input.attach();
   window.__GAME_DEBUG__ = {
     getState: () => state,
