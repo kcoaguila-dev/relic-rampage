@@ -154,7 +154,7 @@ describe("elites & splitters (content iteration B)", () => {
 });
 
 describe("arena layouts", () => {
-  it("all four layouts: spawn clear, traps off obstacles, every gate reaches the centre", () => {
+  it("all layouts: spawn clear, traps off obstacles, every gate reaches the centre", () => {
     const gates: Array<readonly [number, number]> = [
       [60, 60], [1860, 60], [60, 1020], [1860, 1020],
       [960, 60], [960, 1020], [60, 540], [1860, 540],

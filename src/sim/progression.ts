@@ -1,7 +1,7 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, BOSS_ARENA_INDEX, type FateId, type RunSnapshot, type SimEvent, type WorldState } from "./types.js";
 export { ARENAS_PER_ACT, BOSS_ARENA_INDEX } from "./types.js";
 import { buildWavePlan } from "./waveDirector.js";
-import { ARENAS, loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
+import { ARENAS, arenaFlavorFor, loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
 import { spawnEnemy } from "./combat.js";
 import { enterShop } from "./shop.js";
 import { checkpointSnapshot } from "./snapshot.js";
@@ -9,7 +9,10 @@ import { createWorld } from "./step.js";
 import { Rng } from "./rng.js";
 
 export function layoutIndexFor(actIndex: number, arenaIndex: number): number {
-  return ((actIndex - 1) * ARENAS_PER_ACT + arenaIndex) % ARENAS.length;
+  // Every act visits all layouts, but a +3 stride per act rotates the order
+  // so Act 2 is not Act 1's sequence repeated (pure function — snapshots
+  // and lockstep re-derive the same layout for the same act/arena).
+  return ((actIndex - 1) * ARENAS_PER_ACT + arenaIndex + (actIndex - 1) * 3) % ARENAS.length;
 }
 
 export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void {
@@ -20,6 +23,31 @@ export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void
   const layoutIdx = layoutIndexFor(state.actIndex, state.arenaIndex);
   state.obstacles = loadArenaObstacles(layoutIdx);
   state.traps = loadArenaTraps(layoutIdx);
+  // Arena flavor props (urns / traps): fixed tile-aligned candidate spots,
+  // skipped when the layout already occupies them — deterministic per
+  // (seed, act, arena), so restore re-derives the identical field.
+  const flavor = arenaFlavorFor(state.seed, state.actIndex, state.arenaIndex);
+  if (flavor === "urns" || flavor === "traps") {
+    const hits = (x: number, y: number, w: number, h: number, o: { x: number; y: number; w: number; h: number }): boolean =>
+      x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h;
+    if (flavor === "urns") {
+      let added = 0;
+      for (const [ux, uy] of [[240, 240], [1632, 240], [240, 768], [1632, 768], [912, 144], [912, 864]] as const) {
+        if (added >= 4) break;
+        if (state.obstacles.some((o) => hits(ux, uy, 48, 48, o)) || state.traps.some((t) => hits(ux, uy, 48, 48, t))) continue;
+        state.obstacles.push({ x: ux, y: uy, w: 48, h: 48, destructible: true, hp: 20, maxHp: 20, explosive: true });
+        added++;
+      }
+    } else {
+      let added = 0;
+      for (const [tx, ty] of [[240, 480], [1584, 480], [912, 192], [912, 768], [480, 912], [1344, 912], [480, 96], [1344, 96], [96, 480], [1728, 480]] as const) {
+        if (added >= 2) break;
+        if (state.obstacles.some((o) => hits(tx, ty, 96, 96, o)) || state.traps.some((t) => hits(tx, ty, 96, 96, t))) continue;
+        state.traps.push({ x: tx, y: ty, w: 96, h: 96, offset: (tx + ty) % 97 });
+        added++;
+      }
+    }
+  }
   state.pendingBurst = null;
   if (state.arenaIndex === BOSS_ARENA_INDEX) {
     state.arenaKind = "boss";

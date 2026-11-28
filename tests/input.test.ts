@@ -114,3 +114,34 @@ describe("gun barrel endpoint (regression: the death-screen line)", () => {
     expect(barrelEndpoint(100, 100, 0, 0)).toEqual([100, 100]);
   });
 });
+
+import { spawnEnemy } from "../src/sim/combat.js";
+
+describe("touch scheme (phone)", () => {
+  const setStick = (im: InputManager, x: number, y: number): void => {
+    (im as unknown as { stickVec: { x: number; y: number } }).stickVec = { x, y };
+  };
+  it("stop-to-shoot: auto-aim tracks the nearest enemy, but fire waits for the stick to be released", () => {
+    const im = new InputManager();
+    im.touchMode = true;
+    const s = createWorld(7, 1);
+    spawnEnemy(s, "swarmer", 1100, 540); // 140px east of the player: inside the 560px auto-aim cap
+    setStick(im, 1, 0); // stick held: moving east
+    let f = im.poll(s, s2w);
+    expect(f.players[0]?.moveX).toBe(1);
+    expect(f.players[0]?.aimX).toBeGreaterThan(0); // aim already tracking
+    expect(f.players[0]?.fire).toBe(false); // ...but no fire while moving
+    setStick(im, 0, 0); // stick released: commit to the spot and shoot
+    f = im.poll(s, s2w);
+    expect(f.players[0]?.fire).toBe(true);
+  });
+  it("out of auto-aim range: no fire even standing still", () => {
+    const im = new InputManager();
+    im.touchMode = true;
+    const s = createWorld(7, 1);
+    spawnEnemy(s, "swarmer", 200, 540); // 760px west: beyond the cap
+    setStick(im, 0, 0);
+    const f = im.poll(s, s2w);
+    expect(f.players[0]?.fire).toBe(false);
+  });
+});

@@ -112,9 +112,9 @@ describe("enemy roster", () => {
 });
 
 describe("destructible arenas", () => {
-  it("ships 3 distinct layouts", () => {
-    expect(ARENAS.length).toBe(4);
-    expect(new Set(ARENAS.map((a) => a.id)).size).toBe(4);
+  it("ships 8 distinct layouts", () => {
+    expect(ARENAS.length).toBe(8);
+    expect(new Set(ARENAS.map((a) => a.id)).size).toBe(8);
     for (const a of ARENAS) expect(a.obstacles.length).toBeGreaterThanOrEqual(4);
   });
   it("shooting destructible cover destroys it and it stops blocking", () => {

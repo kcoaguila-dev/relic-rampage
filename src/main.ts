@@ -6,7 +6,7 @@ import { BOSS_ARENA_INDEX, completeAct, continueEndless, endRun, layoutIndexFor,
 import { buyShopItem, leaveShop, rerollShop, toggleShopLock } from "./sim/shop.js";
 import { endlessModifierFor } from "./sim/waveDirector.js";
 import { noteEndlessAct, noteRunEnd } from "./ui/records.js";
-import { arenaName } from "./data/arenas.js";
+import { arenaFlavorFor, arenaName, FLAVOR_LABELS } from "./data/arenas.js";
 import { grantFate } from "./sim/fates.js";
 import { Rng } from "./sim/rng.js";
 import { renderModal } from "./ui/modals.js";
@@ -253,6 +253,29 @@ async function boot(): Promise<void> {
   };
   wireBtn("btn-dash", () => input.queueDash());
   wireBtn("btn-nuke", () => input.queueNuke());
+  // Landscape is THE phone form factor for this game (Kazuo's call: coerce,
+  // don't suggest). On a touch device in portrait, a full-screen rotate
+  // gate blocks play — no portrait fallback — and engaging it mid-run
+  // pauses the sim first, so nobody dies staring at the gate. Rotating to
+  // landscape dismisses the gate; the pause card stays up for a deliberate
+  // Resume tap. Desktop (fine pointer, or wide windows) never sees it.
+  const rotateEl = document.getElementById("rotate-hint");
+  let rotateGateActive = false;
+  const syncRotate = (): void => {
+    if (!rotateEl) return;
+    const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+    const touch = input.touchMode || coarse;
+    document.body.classList.toggle("touch-device", touch);
+    const want = touch && window.innerWidth < window.innerHeight && window.innerWidth < 700;
+    const disp = want ? "flex" : "none";
+    if (rotateEl.style.display !== disp) rotateEl.style.display = disp;
+    if (want && !rotateGateActive) {
+      rotateGateActive = true;
+      if (!titleOpen && !paused && (state.phase === "combat" || state.phase === "loot_vacuum")) setPaused(true);
+    }
+    if (!want) rotateGateActive = false;
+  };
+  window.addEventListener("resize", syncRotate);
   const syncTouchUi = (): void => {
     if (!touchUi) return;
     const want = input.touchMode ? "block" : "none";
@@ -362,13 +385,15 @@ async function boot(): Promise<void> {
         const boss = state.arenaIndex === BOSS_ARENA_INDEX;
         const mod = endlessModifierFor(state.actIndex);
         bannerMain.textContent = boss ? "⚠ FINAL ARENA ⚠" : `ACT ${state.actIndex} — ARENA ${state.arenaIndex + 1}`;
-        bannerSub.textContent = boss ? "THE WARDEN AWAKENS" : mod ? `♾ ENDLESS — ${mod.name}` : arenaName(layoutIndexFor(state.actIndex, state.arenaIndex)).toUpperCase();
+        const flavor = arenaFlavorFor(state.seed, state.actIndex, state.arenaIndex);
+        bannerSub.textContent = boss ? "THE WARDEN AWAKENS" : mod ? `♾ ENDLESS — ${mod.name}` : arenaName(layoutIndexFor(state.actIndex, state.arenaIndex)).toUpperCase() + (flavor ? ` · ${FLAVOR_LABELS[flavor]}` : "");
         bannerEl.style.opacity = "1";
         bannerShownAt = now;
       }
     }
     if (bannerEl && bannerShownAt > 0 && now - bannerShownAt > 1900) { bannerEl.style.opacity = "0"; bannerShownAt = -1; }
     syncTouchUi();
+    syncRotate();
     const hideChrome = state.phase === "combat" && !titleOpen && !(online && !online.session);
     if (hideChrome !== lastChromeHidden) {
       lastChromeHidden = hideChrome;

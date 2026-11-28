@@ -1,5 +1,5 @@
-# Relic Rampage — Master Implementation Plan
-Web Twin-Stick Arcade Shooter (final name: **Relic Rampage**; working titles Trigger Temple / Fated Frenzy superseded)
+# Hex & Hollowpoint — Master Implementation Plan
+Web Twin-Stick Arcade Shooter (final name: **Hex & Hollowpoint**; formerly Relic Rampage; working titles Trigger Temple / Fated Frenzy superseded)
 
 ## 1. Core Design Pillars
 - **3-Act Campaign (~40 min) + Endless:** 3 Acts × 5 Arenas + 1 Act Boss each (~12–15 min/Act). Deterministic snapshot at every Act portal. Endless Overdrive unlocks after Act 3.

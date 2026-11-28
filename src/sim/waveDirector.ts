@@ -1,5 +1,6 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, type SimEvent, type WorldState } from "./types.js";
 import { ENEMIES } from "../data/enemies.js";
+import { arenaFlavorFor } from "../data/arenas.js";
 import { spawnEnemy } from "./combat.js";
 import { triggerLootVacuum } from "./economy.js";
 import type { Rng } from "./rng.js";
@@ -15,9 +16,11 @@ export const ENRAGE_STEP_TICKS = 15 * 60;
  *  Endless modifiers (GLASS TEMPEST) multiply the whole curve. */
 export function enrageSpeedMultiplier(state: WorldState): number {
   const mod = endlessModifierFor(state.actIndex)?.speedMul ?? 1;
-  if (state.arenaTimeTicks < ENRAGE_START_TICKS) return mod;
+  // HASTE arenas: everything is 8% quicker from the first tick.
+  const flavorMul = arenaFlavorFor(state.seed, state.actIndex, state.arenaIndex) === "haste" ? 1.08 : 1;
+  if (state.arenaTimeTicks < ENRAGE_START_TICKS) return mod * flavorMul;
   const steps = Math.floor((state.arenaTimeTicks - ENRAGE_START_TICKS) / ENRAGE_STEP_TICKS);
-  return (1 + 0.15 * steps) * mod;
+  return (1 + 0.15 * steps) * mod * flavorMul;
 }
 
 /** Global stage number (0-based) across acts, for onboarding gating. */
@@ -135,8 +138,16 @@ export function stepWaveDirector(state: WorldState, rng: Rng, events: SimEvent[]
     const alive = state.enemies.filter((e) => e.hp > 0).length;
     if (state.tick >= state.nextSpawnTick && alive < aliveCap(state)) {
       const remaining = state.wavePlan.length - state.wavePlanIndex;
-      const count = Math.max(1, Math.min(remaining, BURST_MIN + rng.nextInt(BURST_MAX - BURST_MIN + 1), aliveCap(state) - alive));
-      const gates = pickBurstGates(rng, state, Math.min(3, Math.max(2, Math.ceil(count / 4))));
+      let count = Math.max(1, Math.min(remaining, BURST_MIN + rng.nextInt(BURST_MAX - BURST_MIN + 1), aliveCap(state) - alive));
+      let gateCount = Math.min(3, Math.max(2, Math.ceil(count / 4)));
+      // SURGE arenas: the opening burst (the only one schedulable inside the
+      // first 200 arena ticks — the burst cycle is longer than that) lands
+      // twice as hard, from all four sides.
+      if (arenaFlavorFor(state.seed, state.actIndex, state.arenaIndex) === "surge" && state.arenaTimeTicks < 200) {
+        count = Math.max(1, Math.min(remaining, count * 2, aliveCap(state) - alive));
+        gateCount = 4;
+      }
+      const gates = pickBurstGates(rng, state, gateCount);
       state.pendingBurst = { atTick: state.tick + TELEGRAPH_TICKS, gates, count };
       for (const g of gates) events.push({ type: "SPAWN_TELEGRAPH", x: g[0], y: g[1] });
     }

@@ -1,4 +1,4 @@
-import type { CoverState, TrapState } from "../sim/types.js";
+import { ARENAS_PER_ACT, BOSS_ARENA_INDEX, type CoverState, type TrapState } from "../sim/types.js";
 
 export interface ArenaLayout { id: string; name: string; obstacles: CoverState[]; traps: TrapState[]; }
 function cover(x: number, y: number, w: number, h: number, destructible: boolean, hp = 0, explosive = false): CoverState {
@@ -48,6 +48,37 @@ export const ARENAS: readonly ArenaLayout[] = [
     cover(912, 336, 96, 48, true, 50),
     urn(528, 336), urn(1344, 672), urn(240, 528),
   ], traps: [trap(624, 624, 0), trap(1056, 864, 61)] },
+  { id: "shattered-cross", name: "Shattered Cross", obstacles: [
+    // A broken plus of stone walls: four quadrant fights, open crossroads.
+    cover(912, 96, 48, 336, false), cover(912, 624, 48, 336, false),
+    cover(480, 480, 384, 48, false), cover(1056, 480, 384, 48, false),
+    cover(624, 240, 96, 48, true, 50), cover(1200, 240, 96, 48, true, 50),
+    cover(624, 768, 96, 48, true, 50), cover(1200, 768, 96, 48, true, 50),
+    urn(720, 240), urn(1152, 768),
+  ], traps: [trap(240, 240, 0), trap(1584, 720, 61)] },
+  { id: "pillar-grid", name: "Pillar Grid", obstacles: [
+    // Six stone pillars in two rows: a slalom that breaks sight lines.
+    cover(480, 240, 96, 96, false), cover(912, 240, 96, 96, false), cover(1344, 240, 96, 96, false),
+    cover(480, 720, 96, 96, false), cover(912, 720, 96, 96, false), cover(1344, 720, 96, 96, false),
+    cover(672, 480, 96, 96, true, 50), cover(1152, 480, 96, 96, true, 50),
+    urn(240, 528), urn(1632, 528),
+  ], traps: [trap(672, 240, 30), trap(1152, 720, 91)] },
+  { id: "the-lanes", name: "The Lanes", obstacles: [
+    // Two long bars with offset gaps: three horizontal lanes, two crossings.
+    cover(96, 336, 672, 48, false), cover(1056, 336, 768, 48, false),
+    cover(96, 672, 480, 48, false), cover(864, 672, 960, 48, false),
+    cover(912, 96, 96, 48, true, 50), cover(912, 912, 96, 48, true, 50),
+    urn(480, 528), urn(1392, 528),
+  ], traps: [trap(240, 480, 0), trap(1440, 480, 61)] },
+  { id: "urn-vault", name: "The Urn Vault", obstacles: [
+    // You spawn inside a destructible crate vault with an urn hoard: hold
+    // the north door, crack out through the crates, mind the chain reaction.
+    cover(720, 336, 192, 48, true, 40), cover(1008, 336, 192, 48, true, 40),
+    cover(720, 720, 480, 48, true, 40),
+    cover(720, 384, 48, 336, true, 40), cover(1152, 384, 48, 336, true, 40),
+    urn(864, 480), urn(1008, 480), urn(960, 576),
+    urn(240, 240), urn(1632, 816),
+  ], traps: [trap(432, 240, 0), trap(1392, 720, 61)] },
 ];
 export function loadArenaObstacles(arenaIndex: number): CoverState[] {
   const layout = ARENAS[arenaIndex % ARENAS.length] ?? ARENAS[0];
@@ -61,4 +92,26 @@ export function loadArenaTraps(arenaIndex: number): TrapState[] {
 }
 export function arenaName(arenaIndex: number): string {
   return (ARENAS[arenaIndex % ARENAS.length] ?? ARENAS[0])?.name ?? "Arena";
+}
+
+/** Per-arena flavor: a small deterministic twist rolled from the run seed,
+ *  so two runs through the same act do not play the same arenas. Pure
+ *  function of (seed, act, arena) — snapshot restore replays loadArena and
+ *  re-derives the same flavor, and every flavor is implemented as a rule
+ *  over sim state (extra props at load, first-burst size, speed curve,
+ *  drop cadence), never as stored state. Boss arenas are never flavored. */
+export type ArenaFlavor = "urns" | "traps" | "surge" | "haste" | "bounty";
+export const FLAVOR_LABELS: Readonly<Record<ArenaFlavor, string>> = {
+  urns: "🏺 URN FIELD", traps: "🕯 TRAP HALL", surge: "⚠ SURGE", haste: "💨 HASTE", bounty: "💰 BOUNTY",
+};
+const FLAVOR_TABLE: readonly (ArenaFlavor | null)[] = [
+  null, null, null, null, "urns", "traps", "surge", "haste", "bounty", "urns",
+];
+export function arenaFlavorFor(seed: number, actIndex: number, arenaIndex: number): ArenaFlavor | null {
+  if (arenaIndex === BOSS_ARENA_INDEX) return null;
+  const g = (actIndex - 1) * ARENAS_PER_ACT + arenaIndex;
+  let h = (seed ^ 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (g + 1), 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  return FLAVOR_TABLE[h % FLAVOR_TABLE.length] ?? null;
 }

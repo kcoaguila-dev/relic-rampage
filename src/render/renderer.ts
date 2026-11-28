@@ -6,6 +6,16 @@ import { Camera } from "./camera.js";
 import { getSpriteTexture, loadSprites, playerKeyFor, spriteKeyForEnemy, spriteKeyForPickup, type SpriteKey } from "./sprites.js";
 import { DecalBuffer } from "./decals.js";
 
+/** Per-act lighting themes (floor tint / wall / destructible cover colors).
+ *  Act 1 is the shipped look; Acts 2-3 re-light the same tile art warm and
+ *  cold. Endless acts cycle. Cover/wall match PALETTE's defaults in Act 1 —
+ *  both palette presets share those two values, so theming them is safe. */
+const ACT_THEMES: readonly { floor: number; wall: number; cover: number }[] = [
+  { floor: 0x6b7494, wall: 0x2b3245, cover: 0x4a5568 },
+  { floor: 0x9a7256, wall: 0x453026, cover: 0x73503a },
+  { floor: 0x5d84a0, wall: 0x24333d, cover: 0x3d5f73 },
+];
+
 interface Ghost { x: number; y: number; ttl: number; pid: number; }
 
 /** Barrel tip 34px from the player along the aim DIRECTION (aim itself is unnormalized). */
@@ -240,6 +250,10 @@ export class Renderer {
     this.world.y = this.viewY + this.camera.offsetY * this.viewScale;
     const g = this.gfx; g.clear(); this.fx.clear();
     this.beginSprites();
+    // Per-act visual theme: same tiles, re-lit per act — Act 1 violet crypt,
+    // Act 2 ember, Act 3 frost, Endless cycles — so a run does not look like
+    // one room repeated 24 times. Render-only (tints), sim untouched.
+    const theme = ACT_THEMES[(Math.max(1, state.actIndex) - 1) % ACT_THEMES.length] ?? ACT_THEMES[0]!;
     // Floor: tiled sprite when loaded, else the flat vector floor + grid.
     const floorTex = getSpriteTexture("tile_floor");
     if (floorTex) {
@@ -250,9 +264,9 @@ export class Renderer {
         // decals or bullets for attention.
         this.floorTile.tileScale.set(2, 2);
         this.floorTile.alpha = 0.28;
-        this.floorTile.tint = 0x6b7494;
         this.world.addChildAt(this.floorTile, 0);
       }
+      this.floorTile.tint = theme.floor;
       this.floorTile.visible = true;
     } else {
       if (this.floorTile) this.floorTile.visible = false;
@@ -264,7 +278,7 @@ export class Renderer {
     }
     for (const o of state.obstacles) {
       const alpha = o.destructible ? 0.45 + 0.55 * (o.hp / Math.max(1, o.maxHp)) : 1;
-      g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? PALETTE.cover : PALETTE.wall, alpha });
+      g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? theme.cover : theme.wall, alpha });
       // Pixel-art frame (bug fix 3): crisp dark-ink border + a subtle top
       // highlight, so walls read as dressed stone instead of flat rectangles.
       g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.9 });

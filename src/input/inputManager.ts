@@ -113,16 +113,19 @@ export class InputManager {
     const pads: readonly (Gamepad | null)[] = this.padsOverride ?? (typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : []);
     const p0 = frame.players[0]; const player0 = state.players[0];
     if (p0 && player0 && this.touchMode) {
-      // Phone scheme: stick moves, nearest enemy is auto-aimed and auto-fired
-      // (the Survivor.io / VS pattern — the proven one-thumb mobile scheme).
-      // Range-capped at 560px: without a cap the hero sniped across the whole
-      // 1920px arena, firing at off-screen enemies (invisible on the portrait
-      // follow camera) and draining temp-weapon battery on distant targets.
-      // Inside the cap, positioning decides the target — the Archero lesson.
+      // Phone scheme (Archero pattern, not VS): one-thumb stick, auto-aim at
+      // the nearest enemy within 560px — but STOP-TO-SHOOT: the hero fires
+      // only while the stick is (near) neutral. Always-fire auto-aim played
+      // the game by itself (perfect aim, perfect uptime, zero decisions —
+      // Kazuo cleared arenas standing still and called it cheating, fairly).
+      // Now movement is defense and damage requires committing to a spot:
+      // reposition, stop, volley, move again. Aim keeps tracking the target
+      // while moving, so fire starts the instant the stick is released.
       p0.moveX = this.stickVec.x; p0.moveY = this.stickVec.y;
       let target: (typeof state.enemies)[number] | undefined; let bestD = Number.POSITIVE_INFINITY;
       for (const e of state.enemies) { if (e.hp <= 0) continue; const d = Math.hypot(e.x - player0.x, e.y - player0.y); if (d < bestD) { bestD = d; target = e; } }
-      if (target && bestD <= 560) { p0.aimX = target.x - player0.x; p0.aimY = target.y - player0.y; p0.fire = true; }
+      const stickNeutral = Math.hypot(this.stickVec.x, this.stickVec.y) < 0.25;
+      if (target && bestD <= 560) { p0.aimX = target.x - player0.x; p0.aimY = target.y - player0.y; p0.fire = stickNeutral; }
       else { p0.aimX = p0.moveX; p0.aimY = p0.moveY; p0.fire = false; }
       p0.dash = this.dashQueued; p0.nuke = this.nukeQueued;
       this.dashQueued = false; this.nukeQueued = false;

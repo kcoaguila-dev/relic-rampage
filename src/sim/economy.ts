@@ -1,5 +1,6 @@
 import { FIXED_DT, type PickupState, type SimEvent, type WorldState } from "./types.js";
 import { baseTierForGems } from "../data/weapons.js";
+import { arenaFlavorFor } from "../data/arenas.js";
 
 export const MAGNET_RADIUS = 150;
 export const COLLECT_RADIUS = 30;
@@ -20,7 +21,9 @@ export function handleKillDrops(state: WorldState, x: number, y: number, rngNext
     dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 5);
     dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 5);
   }
-  if (state.shared.totalKills % 25 === 0) dropPickup(state, "gem", x, y, 5);
+  // BOUNTY arenas pay the milestone gem every 10 kills instead of 25.
+  const milestone = arenaFlavorFor(state.seed, state.actIndex, state.arenaIndex) === "bounty" ? 10 : 25;
+  if (state.shared.totalKills % milestone === 0) dropPickup(state, "gem", x, y, 5);
   if (state.shared.totalKills % 20 === 0) {
     const ids = ["minigun", "flamethrower", "sawblade", "railgun"];
     const wid = ids[rngNextInt(ids.length)] ?? "minigun";
