@@ -2,12 +2,12 @@ import { Rng } from "./rng.js";
 import { assertWorldInvariants } from "./invariants.js";
 import { computeFlowField, worldToTile } from "./flowField.js";
 import { stepPlayerMovement } from "./movement.js";
-import { stepCombat, stepEnemies, stepFiring } from "./combat.js";
+import { stepCombat, stepEnemies, stepFiring, stepTraps } from "./combat.js";
 import { dropMultiplierTier, handleKillDrops, stepEconomy } from "./economy.js";
 import { buildWavePlan, stepWaveDirector } from "./waveDirector.js";
 import { stepProgression } from "./progression.js";
 import { stepVanguard } from "./fates.js";
-import { loadArenaObstacles } from "../data/arenas.js";
+import { loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
 import {
   ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
   type FateId, type InputFrame, type PlayerState, type SimEvent, type WorldState,
@@ -38,6 +38,8 @@ export function createWorld(seed: number, playerCount = 1, startingFates?: reado
     players, enemies: [], projectiles: [], pickups: [], nextEntityId: 1000,
     flowDistances: [], flowTick: -999,
     obstacles: loadArenaObstacles(0),
+    traps: loadArenaTraps(0),
+    pendingBurst: null,
     wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
     arenaKind: "normal", fateOffers: [], gameOver: false, campaignWon: false, lastCheckpointAct: 0, lastSnapshot: null,
   };
@@ -107,6 +109,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     const eventsBeforeCombat = events.length;
     stepEnemies(state, events);
     stepVanguard(state, events);
+    stepTraps(state, events);
     // Taking damage drops the multiplier exactly 1 tier per hurt (never a wipe)
     for (let i = eventsBeforeCombat; i < events.length; i++) {
       if (events[i]?.type === "PLAYER_HURT") dropMultiplierTier(state, events);

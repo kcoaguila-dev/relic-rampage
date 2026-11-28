@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, TilingSprite, type Texture } from "pixi.js";
-import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE, type SimEvent, type WorldState } from "../sim/types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE, trapPhaseAt, type SimEvent, type WorldState } from "../sim/types.js";
 import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
 import { PALETTE, isColorblindActive } from "./palette.js";
 import { Camera } from "./camera.js";
@@ -39,6 +39,8 @@ export class Renderer {
    *  (aiming right). Hysteresis on the aim cosine keeps near-vertical aim
    *  from flickering the sprite. */
   private readonly playerFlip = new Map<number, number>();
+  /** Spawn-gate telegraph markers from SPAWN_TELEGRAPH events (tick-based). */
+  private telegraphs: Array<{ x: number; y: number; until: number }> = [];
   private floorTile: TilingSprite | null = null;
   private lastArenaKey = "";
   scale = 1; offsetX = 0; offsetY = 0;
@@ -118,6 +120,13 @@ export class Renderer {
         this.camera.addTrauma(1); this.camera.hitstop(45, now);
         const p = state?.players[e.playerId];
         if (p) this.decals.push({ kind: "scorch", x: p.x, y: p.y, angle: 0, seed: 977 });
+      }
+      if (e.type === "BARREL_EXPLODED") {
+        this.camera.addTrauma(0.5); this.camera.hitstop(25, now);
+        this.decals.push({ kind: "scorch", x: e.x, y: e.y, angle: 0, seed: 613 });
+      }
+      if (e.type === "SPAWN_TELEGRAPH" && state) {
+        this.telegraphs.push({ x: e.x, y: e.y, until: state.tick + 30 });
       }
     }
   }
@@ -201,6 +210,43 @@ export class Renderer {
       // highlight, so walls read as dressed stone instead of flat rectangles.
       g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.9 });
       g.rect(o.x + 2, o.y + 2, Math.max(0, o.w - 4), 3).fill({ color: 0xffffff, alpha: 0.10 });
+      // Explosive urns advertise themselves: a pulsing amber core, so the
+      // player can plan shots around the coming AoE.
+      if (o.explosive) {
+        const pulse = 0.65 + 0.35 * Math.sin(state.tick / 6);
+        g.circle(o.x + o.w / 2, o.y + o.h / 2, 7).fill({ color: 0xff9500, alpha: pulse });
+        g.circle(o.x + o.w / 2, o.y + o.h / 2, 12).stroke({ width: 2, color: 0xff9500, alpha: 0.55 * pulse });
+      }
+    }
+    // Floor traps: idle plate, pulsing amber telegraph, live ember burst.
+    for (const trap of state.traps) {
+      const phase = trapPhaseAt(trap, state.tick);
+      if (phase === "idle") {
+        g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0x1a1e2c, alpha: 0.85 });
+        g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 2, color: 0x39415c, alpha: 0.8 });
+        g.circle(trap.x + trap.w / 2, trap.y + trap.h / 2, 5).fill({ color: 0x39415c, alpha: 0.9 });
+      } else if (phase === "warn") {
+        const pulse = 0.22 + 0.18 * Math.sin(state.tick / 2.5);
+        g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff9500, alpha: pulse });
+        g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff9500, alpha: 0.85 });
+      } else {
+        g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff3b30, alpha: 0.5 });
+        g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff3b30, alpha: 0.95 });
+        // Ember spikes: a 3x3 grid of triangles reads as "stand clear" at a glance.
+        for (let ix = 0; ix < 3; ix++) for (let iy = 0; iy < 3; iy++) {
+          const cx = trap.x + 16 + ix * 32, cy = trap.y + 16 + iy * 32;
+          g.poly([cx - 8, cy + 8, cx + 8, cy + 8, cx, cy - 10]).fill({ color: 0xffd60a, alpha: 0.9 });
+        }
+      }
+    }
+    // Spawn-gate telegraphs: amber rings counting down to the burst.
+    this.telegraphs = this.telegraphs.filter((t) => state.tick < t.until);
+    for (const t of this.telegraphs) {
+      const remain = Math.max(0, t.until - state.tick);
+      const r = 16 + remain * 0.9;
+      const pulse = 0.55 + 0.45 * Math.sin(state.tick / 2);
+      g.circle(t.x, t.y, r).stroke({ width: 3, color: 0xff9500, alpha: pulse });
+      g.circle(t.x, t.y, 5).fill({ color: 0xff9500, alpha: pulse });
     }
     g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({ width: 4, color: PALETTE.wall });
     this.drawDecals(g);

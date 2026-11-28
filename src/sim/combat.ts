@@ -1,4 +1,4 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, FIXED_DT, type EnemyState, type InputFrame, type PlayerState, type SimEvent, type WorldState, PLAYER_RADIUS, PROJECTILE_RADIUS } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, FIXED_DT, type EnemyState, type InputFrame, type PlayerState, type SimEvent, type TrapState, type WorldState, PLAYER_RADIUS, PROJECTILE_RADIUS, trapPhaseAt } from "./types.js";
 import { SpatialHash, type HashEntity } from "./spatialHash.js";
 import { flowDirection, resolveObstacleCollision } from "./flowField.js";
 import { baseWeaponStats, TEMP_WEAPONS, type WeaponStats } from "../data/weapons.js";
@@ -131,6 +131,49 @@ function handleKill(state: WorldState, events: SimEvent[], e: EnemyState, owner:
   }
 }
 
+// ---------------- arena gimmicks: explosive urns + floor traps ----------------
+export const BARREL_RADIUS = 130;
+export const BARREL_DAMAGE = 60;
+export const TRAP_ENEMY_DPS_TICK = 2;
+export const TRAP_PLAYER_DAMAGE = 10;
+
+/** An explosive relic urn detonates: 130px AoE against enemies (the urn is
+ *  a weapon the player aims at the horde, so it never hurts players), plus
+ *  a BARREL_EXPLODED event for camera trauma / scorch decals / audio. */
+export function detonateBarrel(state: WorldState, events: SimEvent[], x: number, y: number, owner: PlayerState | undefined): void {
+  events.push({ type: "BARREL_EXPLODED", x, y });
+  for (const e of [...state.enemies]) {
+    if (e.hp > 0 && Math.hypot(e.x - x, e.y - y) <= BARREL_RADIUS + e.radius) damageEnemy(state, events, e, BARREL_DAMAGE, owner);
+  }
+}
+
+function circleHitsTrap(x: number, y: number, r: number, t: TrapState): boolean {
+  const cx = Math.min(t.x + t.w, Math.max(t.x, x));
+  const cy = Math.min(t.y + t.h, Math.max(t.y, y));
+  return Math.hypot(x - cx, y - cy) <= r;
+}
+
+/** Floor traps: only the ACTIVE window (20 ticks per 185-tick cycle) bites.
+ *  Enemies standing on the plate burn steadily; players take one hit per
+ *  activation window — dash i-frames (iframeTicks) make Phase Dash a clean
+ *  pass, exactly like enemy projectiles. */
+export function stepTraps(state: WorldState, events: SimEvent[]): void {
+  for (const trap of state.traps) {
+    if (trapPhaseAt(trap, state.tick) !== "active") continue;
+    for (const e of [...state.enemies]) {
+      if (e.hp > 0 && circleHitsTrap(e.x, e.y, e.radius, trap)) damageEnemy(state, events, e, TRAP_ENEMY_DPS_TICK, undefined);
+    }
+    for (const p of state.players) {
+      if (p.downed || p.iframeTicks > 0) continue;
+      if (circleHitsTrap(p.x, p.y, PLAYER_RADIUS, trap)) {
+        p.hp = Math.max(0, p.hp - TRAP_PLAYER_DAMAGE);
+        p.iframeTicks = Math.max(p.iframeTicks, 30);
+        events.push({ type: "PLAYER_HURT", playerId: p.id });
+      }
+    }
+  }
+}
+
 // ---------------- projectiles ----------------
 function pointHitsCover(state: WorldState, x: number, y: number): number {
   for (let i = 0; i < state.obstacles.length; i++) {
@@ -174,7 +217,11 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
       const cover = state.obstacles[coverIdx];
       if (cover?.destructible) {
         cover.hp -= pr.damage;
-        if (cover.hp <= 0) { state.obstacles.splice(coverIdx, 1); state.flowTick = -999; }
+        if (cover.hp <= 0) {
+          const boom = cover.explosive === true ? { x: cover.x + cover.w / 2, y: cover.y + cover.h / 2 } : null;
+          state.obstacles.splice(coverIdx, 1); state.flowTick = -999;
+          if (boom) detonateBarrel(state, events, boom.x, boom.y, state.players[pr.ownerId]);
+        }
       }
       pr.lifeTicks = 0; continue;
     }

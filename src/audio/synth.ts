@@ -74,6 +74,7 @@ export class Synth {
         case "GEM_COLLECTED": this.blip(660 * Math.pow(1.122, multiplierTier * 2), 0.09, "sine", 0.5); break;
         case "HEART_COLLECTED": this.blip(520, 0.16, "sine", 0.6); this.blip(780, 0.2, "sine", 0.5); break;
         case "NUKE_TRIGGERED": this.noise(0.6, 1); this.blip(70, 0.6, "sawtooth", 0.9, 30); break;
+        case "BARREL_EXPLODED": this.noise(0.3, 0.8); this.blip(95, 0.3, "sawtooth", 0.7, 38); break;
         case "TEMP_WEAPON_PICKED": this.blip(520, 0.15, "square", 0.5, 1040); break;
         case "TEMP_WEAPON_EXPIRED": this.blip(400, 0.15, "square", 0.4, 200); break;
         case "MULTIPLIER_UP": this.blip(784, 0.12, "sine", 0.6); this.blip(988, 0.18, "sine", 0.6); break;

@@ -1,6 +1,6 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, type FateId, type RunSnapshot, type SimEvent, type WorldState } from "./types.js";
 import { buildWavePlan } from "./waveDirector.js";
-import { loadArenaObstacles } from "../data/arenas.js";
+import { ARENAS, loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
 import { spawnEnemy } from "./combat.js";
 import { dropPickup } from "./economy.js";
 import { generateFateOffers, grantFate } from "./fates.js";
@@ -12,7 +12,7 @@ export const ARENAS_PER_ACT = 6; // 0..4 normal + 5 boss
 export const BOSS_ARENA_INDEX = 5;
 
 export function layoutIndexFor(actIndex: number, arenaIndex: number): number {
-  return ((actIndex - 1) * ARENAS_PER_ACT + arenaIndex) % 3;
+  return ((actIndex - 1) * ARENAS_PER_ACT + arenaIndex) % ARENAS.length;
 }
 
 export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void {
@@ -21,7 +21,10 @@ export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void
   state.flowTick = -999;
   state.arenaClearedPending = false;
   state.fateOffers = [];
-  state.obstacles = loadArenaObstacles(layoutIndexFor(state.actIndex, state.arenaIndex));
+  const layoutIdx = layoutIndexFor(state.actIndex, state.arenaIndex);
+  state.obstacles = loadArenaObstacles(layoutIdx);
+  state.traps = loadArenaTraps(layoutIdx);
+  state.pendingBurst = null;
   if (state.arenaIndex === BOSS_ARENA_INDEX) {
     state.arenaKind = "boss";
     state.wavePlan = []; state.wavePlanIndex = 0; state.nextSpawnTick = Number.MAX_SAFE_INTEGER;

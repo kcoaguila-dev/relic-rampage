@@ -68,7 +68,7 @@ describe("enemy roster", () => {
   it("spitter shoots enemy projectiles at the player (capped, damaging)", () => {
     const s = createWorld(44); const p = s.players[0]; if (!p) throw new Error("player");
     s.nextSpawnTick = 999999999; // isolate: director never spawns, plan never exhausts
-    const sp = spawnEnemy(s, "spitter", p.x + 400, p.y);
+    const sp = spawnEnemy(s, "spitter", p.x - 260, p.y); // west of P1: a clear line through the choke gap
     sp.shootCooldownTicks = 0;
     let sawProjectile = false;
     for (let t = 0; t < 30; t++) {
@@ -113,15 +113,15 @@ describe("enemy roster", () => {
 
 describe("destructible arenas", () => {
   it("ships 3 distinct layouts", () => {
-    expect(ARENAS.length).toBe(3);
-    expect(new Set(ARENAS.map((a) => a.id)).size).toBe(3);
+    expect(ARENAS.length).toBe(4);
+    expect(new Set(ARENAS.map((a) => a.id)).size).toBe(4);
     for (const a of ARENAS) expect(a.obstacles.length).toBeGreaterThanOrEqual(4);
   });
   it("shooting destructible cover destroys it and it stops blocking", () => {
     const s = createWorld(47); const p = s.players[0]; if (!p) throw new Error("player");
     s.nextSpawnTick = 999999999; // isolate: director never spawns, plan never exhausts
-    // Arena 0 first obstacle is destructible at (384,240,96,240). Stand west of it, shoot east into it.
-    p.x = 300; p.y = 360;
+    // Twin-Choke (layout 0) has a destructible crate at (432,480,96,96). Stand west of it, shoot east into it.
+    p.x = 350; p.y = 528;
     const before = s.obstacles.length;
     for (let t = 0; t < 600 && s.obstacles.length === before; t++) {
       const f = emptyInputFrame(s.tick, 1); const inp = f.players[0]; if (!inp) throw new Error("input");

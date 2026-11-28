@@ -40,7 +40,25 @@ export interface EnemyState {
   shieldHp: number; maxShieldHp: number; shootCooldownTicks: number; spawnCooldownTicks: number;
   markedTicks: number;
 }
-export interface CoverState { x: number; y: number; w: number; h: number; destructible: boolean; hp: number; maxHp: number; }
+export interface CoverState { x: number; y: number; w: number; h: number; destructible: boolean; hp: number; maxHp: number; /** Explosive relic urn: detonates in a 130px AoE when destroyed. */ explosive?: boolean; }
+
+/** Deterministic floor trap (arena gimmick): cycles idle -> telegraphed
+ *  warning -> active burst purely from the world tick + its offset, so it
+ *  needs no per-tick state and replays/snapshots for free. */
+export interface TrapState { x: number; y: number; w: number; h: number; offset: number; }
+export const TRAP_IDLE_TICKS = 120;
+export const TRAP_WARN_TICKS = 45;
+export const TRAP_ACTIVE_TICKS = 20;
+export const TRAP_PERIOD_TICKS = TRAP_IDLE_TICKS + TRAP_WARN_TICKS + TRAP_ACTIVE_TICKS; // 185
+export type TrapPhase = "idle" | "warn" | "active";
+export function trapPhaseAt(trap: TrapState, tick: number): TrapPhase {
+  const t = (((tick + trap.offset) % TRAP_PERIOD_TICKS) + TRAP_PERIOD_TICKS) % TRAP_PERIOD_TICKS;
+  if (t < TRAP_IDLE_TICKS) return "idle";
+  if (t < TRAP_IDLE_TICKS + TRAP_WARN_TICKS) return "warn";
+  return "active";
+}
+/** A telegraphed enemy burst: gates announced 30 ticks before the spawn. */
+export interface PendingBurst { atTick: number; gates: Array<[number, number]>; count: number; }
 export interface ProjectileState {
   id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
   pierce: boolean; hitEnemyIds: number[]; bouncesLeft: number;
@@ -59,6 +77,8 @@ export interface WorldState {
   nextEntityId: number;
   flowDistances: number[]; flowTick: number;
   obstacles: CoverState[];
+  traps: TrapState[];
+  pendingBurst: PendingBurst | null;
   wavePlan: string[]; wavePlanIndex: number; nextSpawnTick: number; arenaClearedPending: boolean;
   arenaKind: "normal" | "boss";
   fateOffers: FateId[];
@@ -94,6 +114,8 @@ export type SimEvent =
   | { type: "PLAYER_REVIVED"; playerId: number }
   | { type: "CHECKPOINT_SAVED"; actIndex: number }
   | { type: "VAULT_ENTERED" }
+  | { type: "BARREL_EXPLODED"; x: number; y: number }
+  | { type: "SPAWN_TELEGRAPH"; x: number; y: number }
   | { type: "PLAYER_DIED"; playerId: number };
 
 export interface RunSnapshot {

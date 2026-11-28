@@ -65,23 +65,50 @@ export function aliveCap(state: WorldState): number {
   return Math.min(maxActiveEnemies(state.actIndex), 16 + globalStage(state.actIndex, state.arenaIndex) * 12);
 }
 
+/** Burst pacing: enemies arrive in tight clusters of 5-10 from 2-3 gates,
+ *  telegraphed 30 ticks ahead, instead of a 1-by-1 trickle — waves get
+ *  clear intensity peaks and lulls to breathe (and reposition) in. */
+export const TELEGRAPH_TICKS = 30;
+export const BURST_MIN = 5;
+export const BURST_MAX = 10;
+
+function pickBurstGates(rng: Rng, state: WorldState, count: number): Array<[number, number]> {
+  // Prefer gates far from every player, with deterministic jitter so the
+  // choice varies between bursts.
+  const scored = GATES.map((g) => {
+    let minD = Number.POSITIVE_INFINITY;
+    for (const p of state.players) minD = Math.min(minD, Math.hypot(p.x - g[0], p.y - g[1]));
+    return { g, d: minD + rng.range(0, 160) };
+  });
+  scored.sort((a, b) => b.d - a.d);
+  return scored.slice(0, count).map((s) => [s.g[0], s.g[1]] as [number, number]);
+}
+
 export function stepWaveDirector(state: WorldState, rng: Rng, events: SimEvent[]): void {
   if (state.phase !== "combat") return;
-  if (state.wavePlanIndex < state.wavePlan.length) {
-    if (state.tick >= state.nextSpawnTick && state.enemies.filter((e) => e.hp > 0).length < aliveCap(state)) {
-      const kind = state.wavePlan[state.wavePlanIndex] ?? "swarmer";
-      // Prefer a gate far from all players
-      let bestGate = GATES[0]; let bestDist = -1;
-      for (let tries = 0; tries < 3; tries++) {
-        const g = GATES[rng.nextInt(GATES.length)]; if (!g) continue;
-        let minD = Number.POSITIVE_INFINITY;
-        for (const p of state.players) minD = Math.min(minD, Math.hypot(p.x - g[0], p.y - g[1]));
-        if (minD > bestDist) { bestDist = minD; bestGate = g; }
-        if (minD > 420) break;
+  if (state.pendingBurst) {
+    if (state.tick >= state.pendingBurst.atTick) {
+      const burst = state.pendingBurst;
+      state.pendingBurst = null;
+      const n = Math.min(burst.count, state.wavePlan.length - state.wavePlanIndex);
+      for (let i = 0; i < n; i++) {
+        const kind = state.wavePlan[state.wavePlanIndex] ?? "swarmer";
+        const gate = burst.gates[i % burst.gates.length] ?? GATES[0];
+        if (gate) spawnEnemy(state, kind, gate[0] + rng.range(-26, 26), gate[1] + rng.range(-26, 26));
+        state.wavePlanIndex++;
       }
-      if (bestGate) spawnEnemy(state, kind, bestGate[0] + rng.range(-26, 26), bestGate[1] + rng.range(-26, 26));
-      state.wavePlanIndex++;
-      state.nextSpawnTick = state.tick + spawnIntervalTicks(state);
+      state.nextSpawnTick = state.tick + 90 + spawnIntervalTicks(state) * 2;
+    }
+    return;
+  }
+  if (state.wavePlanIndex < state.wavePlan.length) {
+    const alive = state.enemies.filter((e) => e.hp > 0).length;
+    if (state.tick >= state.nextSpawnTick && alive < aliveCap(state)) {
+      const remaining = state.wavePlan.length - state.wavePlanIndex;
+      const count = Math.max(1, Math.min(remaining, BURST_MIN + rng.nextInt(BURST_MAX - BURST_MIN + 1), aliveCap(state) - alive));
+      const gates = pickBurstGates(rng, state, Math.min(3, Math.max(2, Math.ceil(count / 4))));
+      state.pendingBurst = { atTick: state.tick + TELEGRAPH_TICKS, gates, count };
+      for (const g of gates) events.push({ type: "SPAWN_TELEGRAPH", x: g[0], y: g[1] });
     }
   } else if (state.enemies.every((e) => e.hp <= 0) && !state.arenaClearedPending) {
     state.arenaClearedPending = true;
