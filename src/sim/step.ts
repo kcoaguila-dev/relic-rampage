@@ -1,12 +1,21 @@
 import { Rng } from "./rng.js";
 import { assertWorldInvariants } from "./invariants.js";
+import { computeFlowField, worldToTile } from "./flowField.js";
+import { stepPlayerMovement } from "./movement.js";
+import { RIFLE_COOLDOWN_TICKS, spawnProjectile, spawnSwarmer, stepCombat, stepEnemies } from "./combat.js";
 import {
-  ARENA_HEIGHT, ARENA_WIDTH, FIXED_DT, emptyInputFrame,
+  ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
   type InputFrame, type PlayerState, type SimEvent, type WorldState,
 } from "./types.js";
 
-export const PLAYER_SPEED = 340;
-const PLAYER_RADIUS = 20;
+export { PLAYER_SPEED } from "./movement.js";
+
+const SPAWN_INTERVAL_TICKS = 75;
+const MAX_ACTIVE_SWARMERS = 24;
+const GATES: ReadonlyArray<readonly [number, number]> = [
+  [60, 60], [ARENA_WIDTH - 60, 60], [60, ARENA_HEIGHT - 60], [ARENA_WIDTH - 60, ARENA_HEIGHT - 60],
+  [ARENA_WIDTH / 2, 60], [ARENA_WIDTH / 2, ARENA_HEIGHT - 60],
+];
 
 export function createWorld(seed: number, playerCount = 1): WorldState {
   const rng = new Rng(seed);
@@ -15,6 +24,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     x: ARENA_WIDTH / 2 + (i - (playerCount - 1) / 2) * 80, y: ARENA_HEIGHT / 2,
     vx: 0, vy: 0, aimX: 1, aimY: 0, hp: 100, maxHp: 100,
     dashCharges: 2, dashCooldownTicks: 0, iframeTicks: 0,
+    dashBufferTicks: 0, dashTicks: 0, dashDirX: 1, dashDirY: 0, fireCooldownTicks: 0,
     baseWeaponTier: 1, fates: [], nukes: 1, shields: 0,
     tempWeaponId: null, tempWeaponBattery: 0,
   }));
@@ -23,34 +33,42 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     actIndex: 1, arenaIndex: 0, phase: "combat", arenaTimeTicks: 0,
     shared: { gems: 0, keys: 0, score: 0, multiplierTier: 1, multiplierProgress: 0 },
     players, enemies: [], projectiles: [], pickups: [], nextEntityId: 1000,
+    flowDistances: [], flowTick: -999,
   };
+  state.flowDistances = computeFlowField(players.map((p) => worldToTile(p.x, p.y)));
+  state.flowTick = 0;
   assertWorldInvariants(state);
   return state;
 }
 
-/** Phase 0 stub tick: deterministic movement + dash-charge timers only.
- *  Combat, dash i-frames, waves etc. land in Phase 1+ per PLAN.md. */
 export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame(state.tick, state.players.length)): SimEvent[] {
   const events: SimEvent[] = [];
   const rng = Rng.fromState(state.rngState);
+
+  // Flow field at 10 Hz
+  if (state.tick - state.flowTick >= 6) {
+    state.flowDistances = computeFlowField(state.players.map((p) => worldToTile(p.x, p.y)));
+    state.flowTick = state.tick;
+  }
+
+  // Movement + dash, then firing
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = input.players[i];
     if (!p || !inp) continue;
-    const len = Math.hypot(inp.moveX, inp.moveY);
-    const nx = len > 1 ? inp.moveX / len : inp.moveX;
-    const ny = len > 1 ? inp.moveY / len : inp.moveY;
-    p.vx = nx * PLAYER_SPEED; p.vy = ny * PLAYER_SPEED;
-    p.x += p.vx * FIXED_DT; p.y += p.vy * FIXED_DT;
-    p.x = Math.min(ARENA_WIDTH - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, p.x));
-    p.y = Math.min(ARENA_HEIGHT - PLAYER_RADIUS, Math.max(PLAYER_RADIUS, p.y));
-    const aimLen = Math.hypot(inp.aimX, inp.aimY);
-    if (aimLen > 0.0001) { p.aimX = inp.aimX / aimLen; p.aimY = inp.aimY / aimLen; }
-    if (p.iframeTicks > 0) p.iframeTicks--;
-    if (p.dashCharges < 2) {
-      p.dashCooldownTicks++;
-      if (p.dashCooldownTicks >= 132) { p.dashCharges++; p.dashCooldownTicks = 0; } // 2.2s @60Hz
-    }
+    stepPlayerMovement(p, inp, events);
+    if (p.fireCooldownTicks > 0) p.fireCooldownTicks--;
+    if (inp.fire && p.fireCooldownTicks === 0) { spawnProjectile(state, p); p.fireCooldownTicks = RIFLE_COOLDOWN_TICKS; }
   }
+
+  // Spawner (deterministic via sim RNG)
+  if (state.tick > 0 && state.tick % SPAWN_INTERVAL_TICKS === 0 && state.enemies.length < MAX_ACTIVE_SWARMERS) {
+    const gate = GATES[rng.nextInt(GATES.length)];
+    if (gate) spawnSwarmer(state, gate[0] + rng.range(-30, 30), gate[1] + rng.range(-30, 30));
+  }
+
+  stepEnemies(state, events);
+  stepCombat(state, events);
+
   state.rngState = rng.state;
   state.tick++; state.arenaTimeTicks++;
   assertWorldInvariants(state);

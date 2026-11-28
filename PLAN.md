@@ -43,4 +43,5 @@ Juice: hitstop 20ms elite / 45ms nuke, hit flash #FFFFFF 60ms, trauma² camera s
 - **Phase 6 — Polish & Release:** HUD, boss bar, F3 debug overlay, accessibility, production build for itch.io/GitHub Pages. Gate: zero TS errors, all tests green, 60 FPS at 200+ enemies.
 
 ## Status
-- Phase 0: implemented 2026-11-28. Next: Phase 1 only after Kazuo reviews Phase 0 results.
+- Phase 0: implemented 2026-11-28 (commit d8ca840).
+- Phase 1: implemented 2026-11-28 — greybox slice playable (dash i-frames, rifle, spatial hash, flow field, swarmers, juice, synth). Next: Phase 2 only after Kazuo reviews Phase 1.

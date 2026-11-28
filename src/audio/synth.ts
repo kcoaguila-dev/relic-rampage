@@ -1,0 +1,45 @@
+// Zero-dependency procedural Web Audio SFX. Render-side only; driven by SimEvent[].
+import type { SimEvent } from "../sim/types.js";
+
+export class Synth {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private ensure(): AudioContext | null {
+    if (typeof window === "undefined") return null;
+    if (!this.ctx) {
+      const AC = window.AudioContext; if (!AC) return null;
+      this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = 0.18;
+      this.master.connect(this.ctx.destination);
+    }
+    if (this.ctx.state === "suspended") void this.ctx.resume();
+    return this.ctx;
+  }
+  private blip(freq: number, dur: number, type: OscillatorType, vol = 1, slideTo?: number): void {
+    const ctx = this.ensure(); if (!ctx || !this.master) return;
+    const o = ctx.createOscillator(); const g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, ctx.currentTime);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), ctx.currentTime + dur);
+    g.gain.setValueAtTime(vol, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    o.connect(g); g.connect(this.master); o.start(); o.stop(ctx.currentTime + dur);
+  }
+  private noise(dur: number, vol = 1): void {
+    const ctx = this.ensure(); if (!ctx || !this.master) return;
+    const len = Math.floor(ctx.sampleRate * dur); const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0); for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const src = ctx.createBufferSource(); src.buffer = buf;
+    const g = ctx.createGain(); g.gain.value = vol; src.connect(g); g.connect(this.master); src.start();
+  }
+  shoot(): void { this.blip(880, 0.06, "square", 0.25, 220); }
+  handle(events: readonly SimEvent[], multiplierTier: number): void {
+    for (const e of events) {
+      switch (e.type) {
+        case "HIT_ENEMY": this.blip(320, 0.04, "triangle", 0.4); break;
+        case "ENEMY_KILLED": this.noise(0.18, 0.7); this.blip(160, 0.2, "sawtooth", 0.4, 40); break;
+        case "PLAYER_DASH": this.noise(0.12, 0.35); this.blip(500, 0.12, "sine", 0.3, 1000); break;
+        case "PLAYER_HURT": this.blip(110, 0.25, "sawtooth", 0.8, 55); break;
+        case "GEM_COLLECTED": this.blip(660 * Math.pow(1.122, multiplierTier * 2), 0.09, "sine", 0.5); break;
+        default: break;
+      }
+    }
+  }
+}

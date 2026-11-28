@@ -24,11 +24,14 @@ export interface PlayerState {
   id: number; x: number; y: number; vx: number; vy: number;
   aimX: number; aimY: number; hp: number; maxHp: number;
   dashCharges: number; dashCooldownTicks: number; iframeTicks: number;
+  dashBufferTicks: number; dashTicks: number; dashDirX: number; dashDirY: number;
+  fireCooldownTicks: number;
   baseWeaponTier: number; fates: FateId[]; nukes: number; shields: number;
   tempWeaponId: string | null; tempWeaponBattery: number;
 }
 export interface EnemyState {
   id: number; kind: string; x: number; y: number; vx: number; vy: number; hp: number; maxHp: number; hitFlashTicks: number;
+  attackCooldownTicks: number;
 }
 export interface ProjectileState {
   id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
@@ -45,6 +48,7 @@ export interface WorldState {
   shared: SharedEconomy;
   players: PlayerState[]; enemies: EnemyState[]; projectiles: ProjectileState[]; pickups: PickupState[];
   nextEntityId: number;
+  flowDistances: number[]; flowTick: number;
 }
 
 export type SimEvent =
