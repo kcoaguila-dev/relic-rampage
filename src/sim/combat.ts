@@ -38,6 +38,7 @@ export function spawnEnemy(state: WorldState, kind: string, x: number, y: number
     radius: def.radius, speed: def.speed, contactDamage: def.contactDamage,
     shieldHp: def.shieldHp, maxShieldHp: def.shieldHp,
     shootCooldownTicks: SPIT_COOLDOWN_TICKS, spawnCooldownTicks: TOTEM_SPAWN_TICKS,
+    markedTicks: 0,
   };
   state.enemies.push(e); return e;
 }
@@ -48,7 +49,7 @@ export function spawnProjectile(state: WorldState, owner: PlayerState, stats: We
   let slot = state.projectiles.find((pr) => pr.lifeTicks <= 0);
   if (!slot) {
     if (state.projectiles.length >= MAX_PROJECTILES) return;
-    slot = { id: 0, ownerId: owner.id, friendly: true, x: 0, y: 0, vx: 0, vy: 0, damage: 0, lifeTicks: 0, pierce: false, hitEnemyIds: [] };
+    slot = { id: 0, ownerId: owner.id, friendly: true, x: 0, y: 0, vx: 0, vy: 0, damage: 0, lifeTicks: 0, pierce: false, hitEnemyIds: [], bouncesLeft: 0 };
     state.projectiles.push(slot);
   }
   const cos = Math.cos(angleOffset), sin = Math.sin(angleOffset);
@@ -58,6 +59,7 @@ export function spawnProjectile(state: WorldState, owner: PlayerState, stats: We
   slot.vx = ax * stats.bulletSpeed; slot.vy = ay * stats.bulletSpeed;
   slot.damage = stats.damage; slot.lifeTicks = stats.bulletLifeTicks;
   slot.pierce = stats.pierce; slot.hitEnemyIds = [];
+  slot.bouncesLeft = owner.fates.includes("ricochet") ? 1 : 0;
 }
 
 export function stepFiring(state: WorldState, input: InputFrame, rng: Rng, events: SimEvent[]): void {
@@ -89,7 +91,7 @@ export function stepFiring(state: WorldState, input: InputFrame, rng: Rng, event
 export function grantTempWeapon(state: WorldState, playerId: number, weaponId: string, events: SimEvent[]): boolean {
   const def = TEMP_WEAPONS[weaponId]; const p = state.players[playerId];
   if (!def || !p) return false;
-  p.tempWeaponId = weaponId; p.tempWeaponBattery = def.batteryMax;
+  p.tempWeaponId = weaponId; p.tempWeaponBattery = Math.round(def.batteryMax * (p.fates.includes("greed") ? 1.4 : 1));
   events.push({ type: "TEMP_WEAPON_PICKED", playerId: p.id, weaponId });
   return true;
 }
@@ -97,6 +99,38 @@ function expireTempWeapon(p: PlayerState, events: SimEvent[]): void {
   if (!p.tempWeaponId) return;
   const id = p.tempWeaponId; p.tempWeaponId = null; p.tempWeaponBattery = 0;
   events.push({ type: "TEMP_WEAPON_EXPIRED", playerId: p.id, weaponId: id });
+}
+
+// ---------------- fate-aware damage ----------------
+export function hasFate(state: WorldState, playerId: number, fate: string): boolean {
+  return state.players[playerId]?.fates.includes(fate as never) ?? false;
+}
+
+function damageEnemy(state: WorldState, events: SimEvent[], e: EnemyState, dmg: number, owner: PlayerState | undefined): void {
+  if (e.hp <= 0) return;
+  let rest = dmg;
+  if (e.shieldHp > 0) { const absorbed = Math.min(e.shieldHp, rest); e.shieldHp -= absorbed; rest -= absorbed; }
+  e.hp -= rest; e.hitFlashTicks = 4;
+  if (e.hp <= 0) handleKill(state, events, e, owner);
+}
+
+function handleKill(state: WorldState, events: SimEvent[], e: EnemyState, owner: PlayerState | undefined): void {
+  state.shared.score += 100 * state.shared.multiplierTier;
+  events.push({ type: "ENEMY_KILLED", enemyId: e.id, x: e.x, y: e.y });
+  if (!owner) return;
+  // Fate of Phase: kill during / within 1s of a dash -> 50% recharge refund + shockwave
+  if (owner.fates.includes("phase") && state.tick - owner.lastDashTick <= 60) {
+    if (owner.dashCharges < 2) owner.dashCooldownTicks = Math.min(132, owner.dashCooldownTicks + 66);
+    for (const other of [...state.enemies]) {
+      if (other.id !== e.id && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= 100) damageEnemy(state, events, other, 15, owner);
+    }
+  }
+  // Fate of Detonation: marked enemies explode on death
+  if (owner.fates.includes("detonation") && e.markedTicks > 0) {
+    for (const other of [...state.enemies]) {
+      if (other.id !== e.id && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= 110) damageEnemy(state, events, other, 25, owner);
+    }
+  }
 }
 
 // ---------------- projectiles ----------------
@@ -113,10 +147,20 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
   for (const pr of state.projectiles) {
     if (pr.lifeTicks <= 0) continue;
     pr.x += pr.vx * FIXED_DT; pr.y += pr.vy * FIXED_DT; pr.lifeTicks--;
-    if (pr.x < 0 || pr.x > ARENA_WIDTH || pr.y < 0 || pr.y > ARENA_HEIGHT) { pr.lifeTicks = 0; continue; }
+    if (pr.x < 0 || pr.x > ARENA_WIDTH || pr.y < 0 || pr.y > ARENA_HEIGHT) {
+      if (pr.friendly && pr.bouncesLeft > 0) {
+        pr.bouncesLeft--;
+        if (pr.x < 0 || pr.x > ARENA_WIDTH) { pr.vx = -pr.vx; pr.x = Math.min(ARENA_WIDTH - 2, Math.max(2, pr.x)); }
+        if (pr.y < 0 || pr.y > ARENA_HEIGHT) { pr.vy = -pr.vy; pr.y = Math.min(ARENA_HEIGHT - 2, Math.max(2, pr.y)); }
+      } else { pr.lifeTicks = 0; continue; }
+    }
     // Cover: piercing shots pass; others are blocked and damage destructible cover.
     const coverIdx = pointHitsCover(state, pr.x, pr.y);
-    if (coverIdx >= 0 && !pr.pierce) {
+    if (coverIdx >= 0 && !pr.pierce && pr.friendly && pr.bouncesLeft > 0) {
+      pr.bouncesLeft--;
+      if (Math.abs(pr.vx) > Math.abs(pr.vy)) pr.vx = -pr.vx; else pr.vy = -pr.vy;
+      pr.x += pr.vx * FIXED_DT * 2; pr.y += pr.vy * FIXED_DT * 2;
+    } else if (coverIdx >= 0 && !pr.pierce) {
       const cover = state.obstacles[coverIdx];
       if (cover?.destructible) {
         cover.hp -= pr.damage;
@@ -144,20 +188,44 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
       if (!e || e.hp <= 0) continue;
       const d = Math.hypot(e.x - pr.x, e.y - pr.y);
       if (d <= e.radius + 5) {
-        if (pr.pierce && pr.hitEnemyIds.includes(e.id)) continue;
-        // Shield absorbs first (ShieldBrute)
+        if ((pr.pierce || pr.bouncesLeft >= 0) && pr.hitEnemyIds.includes(e.id) && pr.pierce) continue;
+        if (pr.bouncesLeft > 0 && pr.hitEnemyIds.includes(e.id)) continue;
+        const owner = state.players[pr.ownerId];
+        if (owner?.fates.includes("detonation")) e.markedTicks = 180;
         let dmg = pr.damage;
         if (e.shieldHp > 0) { const absorbed = Math.min(e.shieldHp, dmg); e.shieldHp -= absorbed; dmg -= absorbed; }
         e.hp -= dmg; e.hitFlashTicks = 4;
         const spd = Math.hypot(pr.vx, pr.vy) || 1;
-        if (e.kind !== "totem" && e.kind !== "brute") { e.x += (pr.vx / spd) * 6; e.y += (pr.vy / spd) * 6; clampEnemyToArena(e); }
+        if (e.kind !== "totem" && e.kind !== "brute" && e.kind !== "boss") { e.x += (pr.vx / spd) * 6; e.y += (pr.vy / spd) * 6; clampEnemyToArena(e); }
         events.push({ type: "HIT_ENEMY", enemyId: e.id, damage: pr.damage });
-        if (pr.pierce) pr.hitEnemyIds.push(e.id); else pr.lifeTicks = 0;
-        if (e.hp <= 0) {
-          state.shared.score += 100 * state.shared.multiplierTier;
-          events.push({ type: "ENEMY_KILLED", enemyId: e.id, x: e.x, y: e.y });
+        // Fate of Chain: every 4th hit arcs to 2 nearby enemies (and marks them)
+        if (owner) {
+          owner.hitCounter++;
+          if (owner.fates.includes("chain") && owner.hitCounter % 4 === 0) {
+            const targets = state.enemies.filter((o) => o.id !== e.id && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) <= 190)
+              .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y)).slice(0, 2);
+            for (const t2 of targets) { t2.markedTicks = 180; damageEnemy(state, events, t2, 12, owner); }
+          }
         }
-        if (!pr.pierce) break;
+        const killed = e.hp <= 0;
+        if (killed) handleKill(state, events, e, owner);
+        if (pr.pierce) { pr.hitEnemyIds.push(e.id); continue; }
+        // Fate of Ricochet: bounce to the nearest other enemy at 75% damage
+        if (pr.bouncesLeft > 0) {
+          pr.hitEnemyIds.push(e.id); e.markedTicks = Math.max(e.markedTicks, 120);
+          let bestT: EnemyState | undefined; let bestD = 280;
+          for (const o of state.enemies) {
+            if (o.id === e.id || o.hp <= 0 || pr.hitEnemyIds.includes(o.id)) continue;
+            const dd = Math.hypot(o.x - pr.x, o.y - pr.y); if (dd < bestD) { bestD = dd; bestT = o; }
+          }
+          if (bestT) {
+            const len = bestD || 1; const spd2 = Math.hypot(pr.vx, pr.vy) || BULLET_SPEED;
+            pr.vx = ((bestT.x - pr.x) / len) * spd2; pr.vy = ((bestT.y - pr.y) / len) * spd2;
+            pr.damage = Math.max(1, Math.round(pr.damage * 0.75));
+            pr.bouncesLeft--;
+          } else pr.lifeTicks = 0;
+        } else pr.lifeTicks = 0;
+        break;
       }
     }
   }
@@ -180,7 +248,48 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
     if (e.attackCooldownTicks > 0) e.attackCooldownTicks--;
     if (e.shootCooldownTicks > 0) e.shootCooldownTicks--;
     if (e.spawnCooldownTicks > 0) e.spawnCooldownTicks--;
+    if (e.markedTicks > 0) e.markedTicks--;
     const target = nearestPlayer(state, e);
+
+    if (e.kind === "boss" && target) {
+      // Radial burst every 4s
+      if (e.shootCooldownTicks === 0) {
+        const shots = state.projectiles.filter((pr) => pr.lifeTicks > 0 && !pr.friendly).length;
+        const burst = Math.min(12, Math.max(0, MAX_ENEMY_PROJECTILES - shots));
+        for (let i = 0; i < burst; i++) {
+          let slot = state.projectiles.find((pr) => pr.lifeTicks <= 0);
+          if (!slot && state.projectiles.length < MAX_PROJECTILES) {
+            slot = { id: 0, ownerId: -1, friendly: false, x: 0, y: 0, vx: 0, vy: 0, damage: 0, lifeTicks: 0, pierce: false, hitEnemyIds: [], bouncesLeft: 0 };
+            state.projectiles.push(slot);
+          }
+          if (!slot) break;
+          const a = (i / 12) * Math.PI * 2 + state.tick / 60;
+          slot.id = state.nextEntityId++; slot.ownerId = -1; slot.friendly = false;
+          slot.x = e.x; slot.y = e.y; slot.vx = Math.cos(a) * 300; slot.vy = Math.sin(a) * 300;
+          slot.damage = 10; slot.lifeTicks = 130; slot.pierce = false; slot.hitEnemyIds = []; slot.bouncesLeft = 0;
+        }
+        e.shootCooldownTicks = 240;
+      }
+      // Summon adds every 6s
+      if (e.spawnCooldownTicks === 0 && state.enemies.filter((en) => en.hp > 0).length < 30) {
+        spawnEnemy(state, "swarmer", e.x - 70, e.y); spawnEnemy(state, "runner", e.x + 70, e.y);
+        e.spawnCooldownTicks = 360;
+      }
+      const enraged = e.hp < e.maxHp * 0.3 ? 1.4 : 1;
+      const [bdx, bdy] = flowDirection(state.flowDistances, e.x, e.y);
+      e.vx = bdx * e.speed * enraged; e.vy = bdy * e.speed * enraged;
+      e.x += e.vx * FIXED_DT; e.y += e.vy * FIXED_DT;
+      const [brx, bry] = resolveObstacleCollision(e.x, e.y, e.radius, state.obstacles); e.x = brx; e.y = bry;
+      clampEnemyToArena(e);
+      for (const p of state.players) {
+        const d = Math.hypot(p.x - e.x, p.y - e.y);
+        if (d <= e.radius + 20 && e.attackCooldownTicks === 0) {
+          e.attackCooldownTicks = 40;
+          if (p.iframeTicks <= 0) { p.hp = Math.max(0, p.hp - e.contactDamage); p.iframeTicks = Math.max(p.iframeTicks, 30); events.push({ type: "PLAYER_HURT", playerId: p.id }); }
+        }
+      }
+      continue;
+    }
 
     if (e.kind === "totem") {
       if (e.spawnCooldownTicks === 0 && state.enemies.filter((en) => en.hp > 0).length < 160) {
@@ -202,14 +311,14 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
         if (enemyShots < MAX_ENEMY_PROJECTILES) {
           let slot = state.projectiles.find((pr) => pr.lifeTicks <= 0);
           if (!slot && state.projectiles.length < MAX_PROJECTILES) {
-            slot = { id: 0, ownerId: -1, friendly: false, x: 0, y: 0, vx: 0, vy: 0, damage: 0, lifeTicks: 0, pierce: false, hitEnemyIds: [] };
+            slot = { id: 0, ownerId: -1, friendly: false, x: 0, y: 0, vx: 0, vy: 0, damage: 0, lifeTicks: 0, pierce: false, hitEnemyIds: [], bouncesLeft: 0 };
             state.projectiles.push(slot);
           }
           if (slot) {
             const len = d || 1;
             slot.id = state.nextEntityId++; slot.ownerId = -1; slot.friendly = false;
             slot.x = e.x; slot.y = e.y; slot.vx = ((target.x - e.x) / len) * SPIT_SPEED; slot.vy = ((target.y - e.y) / len) * SPIT_SPEED;
-            slot.damage = SPIT_DAMAGE; slot.lifeTicks = 110; slot.pierce = false; slot.hitEnemyIds = [];
+            slot.damage = SPIT_DAMAGE; slot.lifeTicks = 110; slot.pierce = false; slot.hitEnemyIds = []; slot.bouncesLeft = 0;
           }
         }
         e.shootCooldownTicks = SPIT_COOLDOWN_TICKS;

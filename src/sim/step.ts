@@ -5,6 +5,8 @@ import { stepPlayerMovement } from "./movement.js";
 import { stepCombat, stepEnemies, stepFiring } from "./combat.js";
 import { dropMultiplierTier, handleKillDrops, stepEconomy } from "./economy.js";
 import { buildWavePlan, stepWaveDirector } from "./waveDirector.js";
+import { stepProgression } from "./progression.js";
+import { stepVanguard } from "./fates.js";
 import { loadArenaObstacles } from "../data/arenas.js";
 import {
   ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
@@ -21,6 +23,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     vx: 0, vy: 0, aimX: 1, aimY: 0, hp: 100, maxHp: 100,
     dashCharges: 2, dashCooldownTicks: 0, iframeTicks: 0,
     dashBufferTicks: 0, dashTicks: 0, dashDirX: 1, dashDirY: 0, fireCooldownTicks: 0,
+    lastDashTick: -9999, hitCounter: 0, droneCooldownTicks: 0, droneFireTicks: 0,
     baseWeaponTier: 1, fates: [], nukes: 1, shields: 0,
     tempWeaponId: null, tempWeaponBattery: 0,
   }));
@@ -32,6 +35,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     flowDistances: [], flowTick: -999,
     obstacles: loadArenaObstacles(0),
     wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
+    arenaKind: "normal", fateOffers: [], gameOver: false, lastCheckpointAct: 0,
   };
   state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
   state.flowDistances = computeFlowField(players.map((p) => worldToTile(p.x, p.y)), state.obstacles);
@@ -42,6 +46,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
 
 export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame(state.tick, state.players.length)): SimEvent[] {
   const events: SimEvent[] = [];
+  if (state.gameOver) return events;
   const rng = Rng.fromState(state.rngState);
 
   // Flow field at 10 Hz
@@ -54,7 +59,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = input.players[i];
     if (!p || !inp) continue;
-    stepPlayerMovement(p, inp, events, state.obstacles);
+    stepPlayerMovement(p, inp, events, state.obstacles, state.tick);
   }
   stepFiring(state, input, rng, events);
 
@@ -73,6 +78,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
 
   const eventsBeforeCombat = events.length;
   stepEnemies(state, events);
+  stepVanguard(state, events);
   // Taking damage drops the multiplier exactly 1 tier per hurt (never a wipe)
   for (let i = eventsBeforeCombat; i < events.length; i++) {
     if (events[i]?.type === "PLAYER_HURT") dropMultiplierTier(state, events);
@@ -83,16 +89,11 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     if (ev.type === "ENEMY_KILLED") handleKillDrops(state, ev.x, ev.y, (n) => rng.nextInt(n), (a, b) => rng.range(a, b));
   }
   stepEconomy(state, events);
-  // Arena advance: vacuum finished (phase returned to combat) after a clear -> next arena layout + fresh plan
-  if (state.arenaClearedPending && state.phase === "combat") {
-    state.arenaClearedPending = false;
-    state.arenaIndex++;
-    state.arenaTimeTicks = 0;
-    state.obstacles = loadArenaObstacles(state.arenaIndex);
-    state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
-    state.wavePlanIndex = 0;
-    state.nextSpawnTick = state.tick + 90;
-    state.flowTick = -999;
+  stepProgression(state, rng, events);
+  // Game over when the whole squad is down (revive rings arrive with co-op in Phase 5)
+  if (!state.gameOver && state.players.length > 0 && state.players.every((p) => p.hp <= 0)) {
+    state.gameOver = true;
+    for (const p of state.players) events.push({ type: "PLAYER_DIED", playerId: p.id });
   }
 
   state.rngState = rng.state;

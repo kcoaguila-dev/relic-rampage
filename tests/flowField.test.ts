@@ -22,11 +22,13 @@ describe("flow field", () => {
   });
   it("a swarmer following the field reaches the player area without getting stuck", () => {
     const s = createWorld(21); const p = s.players[0]; if (!p) throw new Error("player");
+    s.nextSpawnTick = Number.MAX_SAFE_INTEGER; // isolate pathing from the wave director
     p.x = 1500; p.y = 300;
     s.flowDistances = computeFlowField([worldToTile(p.x, p.y)]);
     const e = spawnSwarmer(s, 200, 900);
     let minDist = Number.POSITIVE_INFINITY;
     for (let t = 0; t < 60 * 20; t++) {
+      if (p.hp <= 30) p.hp = 100;
       stepWorld(s, emptyInputFrame(t, 1));
       const live = s.enemies.find((en) => en.id === e.id); if (!live) break;
       minDist = Math.min(minDist, Math.hypot(live.x - p.x, live.y - p.y));

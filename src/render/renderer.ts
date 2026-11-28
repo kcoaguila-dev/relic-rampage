@@ -70,6 +70,7 @@ export class Renderer {
       const flash = e.hitFlashTicks > 0;
       g.circle(e.x, e.y, e.radius).fill(flash ? 0xffffff : (kindColor[e.kind] ?? PALETTE.enemy));
       if (e.shieldHp > 0) g.circle(e.x, e.y, e.radius + 5).stroke({ width: 3, color: 0x8ecbff });
+      if (e.markedTicks > 0) g.circle(e.x, e.y, e.radius + 9).stroke({ width: 2, color: PALETTE.multiplier });
       if (e.hp < e.maxHp) g.rect(e.x - e.radius, e.y - e.radius - 10, e.radius * 2 * Math.max(0, e.hp / e.maxHp), 4).fill(PALETTE.enemy);
     }
     for (const pr of state.projectiles) {

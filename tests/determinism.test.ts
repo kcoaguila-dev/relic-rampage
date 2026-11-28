@@ -33,6 +33,7 @@ describe("determinism", () => {
     const s = createWorld(99);
     const rng = new Rng(5);
     for (let t = 0; t < 3600; t++) {
+      const sp = s.players[0]; if (sp && sp.hp <= 30) sp.hp = 100; // bounds test, not a survival test (game-over freeze is Phase 4)
       const f = emptyInputFrame(t, 1); const p = f.players[0]; if (!p) throw new Error("player input");
       p.moveX = rng.range(-1, 1); p.moveY = rng.range(-1, 1);
       stepWorld(s, f); // invariants run inside stepWorld and would throw

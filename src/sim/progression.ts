@@ -1,0 +1,101 @@
+import { ARENA_HEIGHT, ARENA_WIDTH, type FateId, type SimEvent, type WorldState } from "./types.js";
+import { buildWavePlan } from "./waveDirector.js";
+import { loadArenaObstacles } from "../data/arenas.js";
+import { spawnEnemy } from "./combat.js";
+import { dropPickup } from "./economy.js";
+import { generateFateOffers, grantFate } from "./fates.js";
+import type { Rng } from "./rng.js";
+
+export const ARENAS_PER_ACT = 6; // 0..4 normal + 5 boss
+export const BOSS_ARENA_INDEX = 5;
+
+export function layoutIndexFor(actIndex: number, arenaIndex: number): number {
+  return ((actIndex - 1) * ARENAS_PER_ACT + arenaIndex) % 3;
+}
+
+export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void {
+  state.arenaTimeTicks = 0;
+  state.flowTick = -999;
+  state.arenaClearedPending = false;
+  state.fateOffers = [];
+  state.obstacles = loadArenaObstacles(layoutIndexFor(state.actIndex, state.arenaIndex));
+  if (state.arenaIndex === BOSS_ARENA_INDEX) {
+    state.arenaKind = "boss";
+    state.wavePlan = []; state.wavePlanIndex = 0; state.nextSpawnTick = Number.MAX_SAFE_INTEGER;
+    const boss = spawnEnemy(state, "boss", ARENA_WIDTH / 2, 230);
+    const actFactor = Math.min(state.actIndex, 6);
+    boss.hp = boss.maxHp = 1500 + actFactor * 700;
+    boss.speed = 62 + actFactor * 6;
+    boss.shieldHp = boss.maxShieldHp = state.actIndex >= 2 ? 250 : 150;
+    boss.shootCooldownTicks = 200; boss.spawnCooldownTicks = 300;
+    events.push({ type: "BOSS_SPAWNED", actIndex: state.actIndex });
+  } else {
+    state.arenaKind = "normal";
+    state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
+    state.wavePlanIndex = 0;
+    state.nextSpawnTick = state.tick + 90;
+  }
+}
+
+export function advanceArena(state: WorldState, rng: Rng, events: SimEvent[]): void {
+  state.arenaIndex++;
+  state.phase = "combat";
+  loadArena(state, rng, events);
+}
+
+export function completeAct(state: WorldState, rng: Rng, events: SimEvent[]): void {
+  const completed = state.actIndex;
+  state.lastCheckpointAct = completed;
+  events.push({ type: "ACT_COMPLETED", actIndex: completed });
+  state.actIndex++; // 4+ = Endless Overdrive: acts keep cycling with scaling budgets
+  state.arenaIndex = 0;
+  state.phase = "combat";
+  loadArena(state, rng, events);
+}
+
+export type PortalChoice = "next" | "fate" | "vault";
+
+export function choosePortal(state: WorldState, choice: PortalChoice, rng: Rng, events: SimEvent[]): boolean {
+  if (state.phase !== "portal_choice") return false;
+  if (choice === "next") { advanceArena(state, rng, events); return true; }
+  if (choice === "fate") {
+    const offers = generateFateOffers(state, rng, 0);
+    if (offers.length === 0) { advanceArena(state, rng, events); return true; }
+    state.fateOffers = offers;
+    state.phase = "fate_temple";
+    return true;
+  }
+  // Bonus Vault: a hoard + guardians. Leaving requires collecting everything and clearing guardians.
+  state.phase = "bonus_vault";
+  events.push({ type: "VAULT_ENTERED" });
+  for (let i = 0; i < 10; i++) dropPickup(state, "gem", ARENA_WIDTH / 2 + rng.range(-260, 260), ARENA_HEIGHT / 2 + rng.range(-160, 160), 1);
+  dropPickup(state, "key", ARENA_WIDTH / 2, ARENA_HEIGHT / 2, 1);
+  const ids = ["minigun", "flamethrower", "sawblade", "railgun"];
+  dropPickup(state, "weapon", ARENA_WIDTH / 2 + 180, ARENA_HEIGHT / 2, 0, ids[rng.nextInt(ids.length)] ?? "minigun");
+  dropPickup(state, "nuke", ARENA_WIDTH / 2 - 180, ARENA_HEIGHT / 2, 1);
+  spawnEnemy(state, "runner", 200, 200); spawnEnemy(state, "runner", ARENA_WIDTH - 200, 200);
+  spawnEnemy(state, "runner", 200, ARENA_HEIGHT - 200); spawnEnemy(state, "runner", ARENA_WIDTH - 200, ARENA_HEIGHT - 200);
+  return true;
+}
+
+export function chooseFate(state: WorldState, playerId: number, fate: FateId, rng: Rng, events: SimEvent[]): boolean {
+  if (state.phase !== "fate_temple" || !state.fateOffers.includes(fate)) return false;
+  if (!grantFate(state, playerId, fate, events)) return false;
+  state.fateOffers = [];
+  advanceArena(state, rng, events);
+  return true;
+}
+
+export function stepProgression(state: WorldState, rng: Rng, events: SimEvent[]): void {
+  // Arena clear -> vacuum finished (phase bounced back to combat) -> portal or act transition
+  if (state.arenaClearedPending && state.phase === "combat") {
+    state.arenaClearedPending = false;
+    if (state.arenaKind === "boss") { completeAct(state, rng, events); return; }
+    state.phase = "portal_choice";
+    events.push({ type: "PORTAL_OPEN", arenaIndex: state.arenaIndex });
+    return;
+  }
+  if (state.phase === "bonus_vault" && state.pickups.length === 0 && state.enemies.every((e) => e.hp <= 0)) {
+    advanceArena(state, rng, events);
+  }
+}

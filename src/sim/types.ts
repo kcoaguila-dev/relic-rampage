@@ -26,6 +26,7 @@ export interface PlayerState {
   dashCharges: number; dashCooldownTicks: number; iframeTicks: number;
   dashBufferTicks: number; dashTicks: number; dashDirX: number; dashDirY: number;
   fireCooldownTicks: number;
+  lastDashTick: number; hitCounter: number; droneCooldownTicks: number; droneFireTicks: number;
   baseWeaponTier: number; fates: FateId[]; nukes: number; shields: number;
   tempWeaponId: string | null; tempWeaponBattery: number;
 }
@@ -34,11 +35,12 @@ export interface EnemyState {
   attackCooldownTicks: number;
   radius: number; speed: number; contactDamage: number;
   shieldHp: number; maxShieldHp: number; shootCooldownTicks: number; spawnCooldownTicks: number;
+  markedTicks: number;
 }
 export interface CoverState { x: number; y: number; w: number; h: number; destructible: boolean; hp: number; maxHp: number; }
 export interface ProjectileState {
   id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
-  pierce: boolean; hitEnemyIds: number[];
+  pierce: boolean; hitEnemyIds: number[]; bouncesLeft: number;
 }
 export interface PickupState { id: number; kind: "gem" | "key" | "weapon" | "nuke"; x: number; y: number; value: number; weaponId: string | null; }
 
@@ -55,6 +57,10 @@ export interface WorldState {
   flowDistances: number[]; flowTick: number;
   obstacles: CoverState[];
   wavePlan: string[]; wavePlanIndex: number; nextSpawnTick: number; arenaClearedPending: boolean;
+  arenaKind: "normal" | "boss";
+  fateOffers: FateId[];
+  gameOver: boolean;
+  lastCheckpointAct: number;
 }
 
 export type SimEvent =
@@ -71,7 +77,13 @@ export type SimEvent =
   | { type: "TEMP_WEAPON_EXPIRED"; playerId: number; weaponId: string }
   | { type: "BASE_TIER_UP"; playerId: number; tier: number }
   | { type: "KEY_COLLECTED"; keys: number }
-  | { type: "NUKE_PICKED"; playerId: number };
+  | { type: "NUKE_PICKED"; playerId: number }
+  | { type: "BOSS_SPAWNED"; actIndex: number }
+  | { type: "ACT_COMPLETED"; actIndex: number }
+  | { type: "FATE_CHOSEN"; playerId: number; fate: FateId }
+  | { type: "PORTAL_OPEN"; arenaIndex: number }
+  | { type: "VAULT_ENTERED" }
+  | { type: "PLAYER_DIED"; playerId: number };
 
 export interface RunSnapshot {
   schemaVersion: 1;

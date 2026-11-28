@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld, hashWorld } from "../src/sim/step.js";
 import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame } from "../src/sim/types.js";
+import { choosePortal } from "../src/sim/progression.js";
 
 describe("soak", () => {
   it("36,000 ticks (10 simulated minutes) with zero invariant violations", () => {
@@ -22,6 +23,7 @@ describe("soak", () => {
       inp.nuke = t % 900 === 0;
       void rng;
       stepWorld(s, f); // assertWorldInvariants runs inside every tick and throws on any violation
+      if (s.phase === "portal_choice") { const r = new Rng(1); choosePortal(s, "next", r, []); }
     }
     const elapsed = Date.now() - start;
     console.log(`soak: 36000 ticks in ${elapsed}ms, kills=${s.shared.totalKills}, arena=${s.arenaIndex}, hash=${hashWorld(s)}`);

@@ -44,14 +44,15 @@ export function dropMultiplierTier(state: WorldState, events: SimEvent[]): void 
 export function triggerLootVacuum(state: WorldState): void { state.phase = "loot_vacuum"; }
 
 export function stepEconomy(state: WorldState, events: SimEvent[]): void {
-  const vacuum = state.phase === "loot_vacuum";
+  const vacuum = state.phase === "loot_vacuum" || state.phase === "bonus_vault";
   const remaining: PickupState[] = [];
   for (const pk of state.pickups) {
     // Nearest player
     let best = state.players[0]; let bestD = Number.POSITIVE_INFINITY;
     for (const p of state.players) { const d = Math.hypot(p.x - pk.x, p.y - pk.y); if (d < bestD) { bestD = d; best = p; } }
     if (!best) { remaining.push(pk); continue; }
-    if (vacuum || bestD < MAGNET_RADIUS) {
+    const magnetRadius = best.fates.includes("greed") ? MAGNET_RADIUS * 2 : MAGNET_RADIUS;
+    if (vacuum || bestD < magnetRadius) {
       const speed = vacuum ? 1100 : 640;
       const dx = best.x - pk.x, dy = best.y - pk.y; const len = Math.hypot(dx, dy) || 1;
       pk.x += (dx / len) * speed * FIXED_DT; pk.y += (dy / len) * speed * FIXED_DT;
@@ -62,7 +63,7 @@ export function stepEconomy(state: WorldState, events: SimEvent[]): void {
     } else remaining.push(pk);
   }
   state.pickups = remaining;
-  if (vacuum && state.pickups.length === 0) state.phase = "combat";
+  if (state.phase === "loot_vacuum" && state.pickups.length === 0) state.phase = "combat";
 }
 
 function collectPickup(state: WorldState, pk: PickupState, playerId: number, events: SimEvent[]): void {
@@ -72,7 +73,7 @@ function collectPickup(state: WorldState, pk: PickupState, playerId: number, eve
       state.shared.gems += pk.value; state.shared.totalGemsCollected += pk.value;
       state.shared.score += 10 * state.shared.multiplierTier;
       events.push({ type: "GEM_COLLECTED", value: pk.value });
-      addMultiplierProgress(state, MULTIPLIER_GEM_PROGRESS * pk.value, events);
+      addMultiplierProgress(state, MULTIPLIER_GEM_PROGRESS * pk.value * (player?.fates.includes("greed") ? 1.25 : 1), events);
       if (player) {
         const newTier = baseTierForGems(state.shared.totalGemsCollected);
         if (newTier > player.baseWeaponTier) { player.baseWeaponTier = newTier; events.push({ type: "BASE_TIER_UP", playerId: player.id, tier: newTier }); }
@@ -85,7 +86,7 @@ function collectPickup(state: WorldState, pk: PickupState, playerId: number, eve
       if (player && pk.weaponId) {
         player.tempWeaponId = pk.weaponId;
         // Battery set by firing module on next shot from the weapon table; store max here via economy import cycle avoidance:
-        player.tempWeaponBattery = 100;
+        player.tempWeaponBattery = player.fates.includes("greed") ? 140 : 100;
         events.push({ type: "TEMP_WEAPON_PICKED", playerId: player.id, weaponId: pk.weaponId });
       }
       break;
