@@ -205,23 +205,30 @@ export class Renderer {
     const arenaKey = `${state.actIndex}:${state.arenaIndex}`;
     if (this.lastArenaKey !== "" && this.lastArenaKey !== arenaKey) this.decals.clear();
     this.lastArenaKey = arenaKey;
-    // Dynamic bounding-box camera for co-op: fit all players (+padding), clamped to the arena view.
+    // Dynamic bounding-box camera: fit all players (+padding), clamped to the arena view.
+    // Engages for co-op always, and for ANY player count in a portrait viewport —
+    // whole-arena fit on a portrait phone shrinks the 16:9 arena to an unplayable
+    // strip, so portrait gets a follow camera showing ~880 world px across instead.
     let targetScale = this.scale, targetX = this.offsetX, targetY = this.offsetY;
-    if (state.players.length > 1) {
+    const portrait = window.innerWidth < window.innerHeight;
+    if (state.players.length > 1 || portrait) {
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (const p of state.players) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
-      const bw = Math.max(320, maxX - minX + 520), bh = Math.max(240, maxY - minY + 400);
+      const bw = portrait ? Math.max(880, maxX - minX + 360) : Math.max(320, maxX - minX + 520);
+      const bh = portrait ? Math.max(620, maxY - minY + 360) : Math.max(240, maxY - minY + 400);
       // fitScale (this.scale) fits the WHOLE arena: it is the zoom FLOOR, so the camera
       // never zooms out past the arena bounds. Close-together players may zoom IN to 1.25x.
       const fitScale = this.scale;
       const bboxFit = Math.min(window.innerWidth / bw, window.innerHeight / bh);
-      targetScale = Math.min(fitScale * 1.25, Math.max(fitScale, bboxFit));
+      targetScale = portrait
+        ? Math.min(Math.max(bboxFit, fitScale), Math.min(1.1, window.innerHeight / 560))
+        : Math.min(fitScale * 1.25, Math.max(fitScale, bboxFit));
       const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
       targetX = window.innerWidth / 2 - cx * targetScale;
       targetY = window.innerHeight / 2 - cy * targetScale;
       targetX = Math.min(Math.max(targetX, window.innerWidth - ARENA_WIDTH * targetScale), 0 + Math.max(0, (window.innerWidth - ARENA_WIDTH * targetScale) / 2));
       targetY = Math.min(Math.max(targetY, window.innerHeight - ARENA_HEIGHT * targetScale), Math.max(0, (window.innerHeight - ARENA_HEIGHT * targetScale) / 2));
-      if (targetScale >= this.scale - 0.001) { targetScale = this.scale; targetX = this.offsetX; targetY = this.offsetY; }
+      if (!portrait && targetScale >= this.scale - 0.001) { targetScale = this.scale; targetX = this.offsetX; targetY = this.offsetY; }
     }
     if (this.viewScale === 0) { this.viewScale = targetScale; this.viewX = targetX; this.viewY = targetY; }
     const lerp = Math.min(1, dtSeconds * 5);

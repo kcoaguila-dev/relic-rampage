@@ -121,11 +121,11 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
     const rc = rerollCost(state);
     const vaultAfford = gems >= VAULT_PRICE;
     el.innerHTML = `<div class="card wide"><div class="sign">🛒 RELIC SHOP — 💎 ${gems} GEMS</div><div class="fate-grid">${cards}</div>` +
-      `<div class="runend-btns">` +
+      `<div class="runend-btns shop-footer">` +
       `<button data-reroll ${gems < rc ? "disabled" : ""}>🎲 REROLL — 💎 ${rc}</button>` +
       `<button data-leave="vault" ${vaultAfford ? "" : "disabled"}>💰 BONUS VAULT — 💎 ${VAULT_PRICE}</button>` +
       `<button data-leave="next" class="primary">NEXT ARENA ▸</button>` +
-      `</div><p style="text-align:center;font-size:11.5px;opacity:.7;margin:6px 0 0">Keys [1-4] buy · [R] reroll · [Enter] next arena · 🔒 locked items keep their price into the next shop</p></div>`;
+      `</div><p class="kbd-hint" style="text-align:center;font-size:11.5px;opacity:.7;margin:6px 0 0">Keys [1-4] buy · [R] reroll · [Enter] next arena · 🔒 locked items keep their price into the next shop</p></div>`;
     el.querySelectorAll("[data-buy]").forEach((b) => b.addEventListener("click", () => actions.shopBuy(Number(b.getAttribute("data-buy")))));
     el.querySelectorAll("[data-lock]").forEach((b) => b.addEventListener("click", () => actions.shopLock(Number(b.getAttribute("data-lock")))));
     el.querySelectorAll("[data-reroll]").forEach((b) => b.addEventListener("click", () => actions.shopReroll()));
