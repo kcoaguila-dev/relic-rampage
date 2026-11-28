@@ -1,0 +1,68 @@
+import type { RngState } from "./rng.js";
+
+export const FIXED_DT = 1 / 60;
+export const ARENA_WIDTH = 1920;
+export const ARENA_HEIGHT = 1080;
+export const TILE_SIZE = 48;
+
+export type FateId = "ricochet" | "phase" | "chain" | "greed" | "vanguard" | "detonation";
+
+export interface PlayerInput {
+  moveX: number; moveY: number; aimX: number; aimY: number;
+  fire: boolean; dash: boolean; nuke: boolean; interact: boolean;
+}
+export interface InputFrame { tick: number; players: PlayerInput[]; }
+
+export const emptyPlayerInput = (): PlayerInput => ({
+  moveX: 0, moveY: 0, aimX: 1, aimY: 0, fire: false, dash: false, nuke: false, interact: false,
+});
+export const emptyInputFrame = (tick: number, playerCount: number): InputFrame => ({
+  tick, players: Array.from({ length: playerCount }, () => emptyPlayerInput()),
+});
+
+export interface PlayerState {
+  id: number; x: number; y: number; vx: number; vy: number;
+  aimX: number; aimY: number; hp: number; maxHp: number;
+  dashCharges: number; dashCooldownTicks: number; iframeTicks: number;
+  baseWeaponTier: number; fates: FateId[]; nukes: number; shields: number;
+  tempWeaponId: string | null; tempWeaponBattery: number;
+}
+export interface EnemyState {
+  id: number; kind: string; x: number; y: number; vx: number; vy: number; hp: number; maxHp: number; hitFlashTicks: number;
+}
+export interface ProjectileState {
+  id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
+}
+export interface PickupState { id: number; kind: "gem" | "key"; x: number; y: number; value: number; }
+
+export interface SharedEconomy { gems: number; keys: number; score: number; multiplierTier: number; multiplierProgress: number; }
+
+export interface WorldState {
+  tick: number; seed: number; rngState: RngState;
+  actIndex: number; arenaIndex: number;
+  phase: "combat" | "loot_vacuum" | "portal_choice" | "fate_temple" | "bonus_vault";
+  arenaTimeTicks: number;
+  shared: SharedEconomy;
+  players: PlayerState[]; enemies: EnemyState[]; projectiles: ProjectileState[]; pickups: PickupState[];
+  nextEntityId: number;
+}
+
+export type SimEvent =
+  | { type: "HIT_ENEMY"; enemyId: number; damage: number }
+  | { type: "ENEMY_KILLED"; enemyId: number; x: number; y: number }
+  | { type: "PLAYER_DASH"; playerId: number }
+  | { type: "PLAYER_HURT"; playerId: number }
+  | { type: "NUKE_TRIGGERED"; playerId: number }
+  | { type: "GEM_COLLECTED"; value: number }
+  | { type: "MULTIPLIER_UP"; tier: number }
+  | { type: "MULTIPLIER_DOWN"; tier: number }
+  | { type: "ARENA_CLEARED"; arenaIndex: number };
+
+export interface RunSnapshot {
+  schemaVersion: 1;
+  seed: number;
+  rngState: RngState;
+  actIndex: number; arenaIndex: number;
+  sharedEconomy: SharedEconomy;
+  players: Array<{ id: number; baseWeaponTier: number; fates: FateId[]; nukes: number; shields: number }>;
+}

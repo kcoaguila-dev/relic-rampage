@@ -1,0 +1,46 @@
+# Relic Rampage — Master Implementation Plan
+Web Twin-Stick Arcade Shooter (final name: **Relic Rampage**; working titles Trigger Temple / Fated Frenzy superseded)
+
+## 1. Core Design Pillars
+- **3-Act Campaign (~40 min) + Endless:** 3 Acts × 5 Arenas + 1 Act Boss each (~12–15 min/Act). Deterministic snapshot at every Act portal. Endless Overdrive unlocks after Act 3.
+- **Regenerating Phase Dash:** 2 charges, 2.2s cooldown/charge, 150ms i-frames, passes through enemies/low cover, 100ms input buffer.
+- **Base Weapon Scaling + Build Fates:** Base rifle auto-upgrades damage/fire-rate at fixed Scrap/Gem thresholds. Fates only grant playstyle mechanics (ricochet, chain lightning, dash-reset, etc.).
+- **Battery-Timed Heavy Weapons:** Flamethrower, Minigun, Sawblade, Railgun occupy a temporary overload slot with decaying energy; base weapon stays intact underneath.
+- **Fast-Cycle 5x Greed Multiplier:** 1x→5x via rapid gem chains within 2–3 arenas. Damage drops 1 tier (5x→4x), never a full wipe.
+- **Shared Economy, Instanced Panic Tools:** Gems/Keys/Multiplier shared squad-wide. Nukes/Dashes/Temp Weapons per player.
+- **Soft Pressure, No Hard Kill Timers:** After 90s in an arena, enemies ramp speed +15% per 15s. Wave Director caps active hazards per arena area.
+- **3-Layer Visual Readability:** Desaturated dark arenas, cool/cyan player shots, red/amber enemy hazards, gold/emerald loot.
+
+## 2. Tech Stack & AI-Debuggability
+- TypeScript strict (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), Vite, PixiJS v8, Zod, Vitest, zero-dependency Web Audio synth, HTML/CSS HUD overlay.
+- **Rule 1:** `src/sim/` never imports pixi.js, window, document, `Math.random()`, or `Date.now()`. All randomness via seeded PRNG in WorldState.
+- **Rule 2:** Deterministic input tapes — every tick consumes a pure `InputFrame`; bugs export as `{seed, inputs[]}` and reproduce in Vitest.
+- **Rule 3:** Fail-closed `assertWorldInvariants(state)` after every tick in dev/test (NaN/Infinity, bounds, negative timers, pool corruption).
+- **Rule 4:** `window.__GAME_DEBUG__` inspection bridge in dev (inspect, pause/step, spawn, grant Fates, hitbox overlay, dump/load RunSnapshot).
+
+## 3. Repository Structure
+As specified in the master plan: `src/data/` (schemas, weapons, enemies, fates, arenas), `src/sim/` (types, rng, spatialHash, flowField, waveDirector, combat, movement, economy, snapshot, invariants, step), `src/render/` (renderer, camera, palette, shapes, debugOverlay), `src/audio/synth.ts`, `src/input/inputManager.ts`, `src/ui/` (hud, modals), `tests/` (determinism, combat, flowField, snapshot, soak).
+
+## 4. Core Contracts
+- Fixed timestep 60Hz, `FIXED_DT = 1/60`. Logical arena 1920×1080 (48px tiles).
+- Sim emits `SimEvent[]` (HIT_ENEMY, ENEMY_KILLED, PLAYER_DASH, NUKE_TRIGGERED, GEM_COLLECTED, MULTIPLIER_UP/DOWN, ARENA_CLEARED). Render/audio subscribe to events only.
+- `InputFrame` and `RunSnapshot` (schemaVersion 1) interfaces exactly as in the master plan.
+- Spatial hash 64px cells rebuilt O(N)/tick. Flow field BFS recomputed every 6 ticks.
+- Wave Director: `budget = 25 + (act-1)*45 + arena*12`; costs Swarmer 1, Runner 2, Spitter 4, ShieldBrute 6, SpawnerTotem 10; caps maxEnemyProjectiles 32, maxActiveEnemies 120 + act*40.
+- 6 Fates: Ricochet, Phase, Chain, Greed, Vanguard, Detonation — definitions as in the master plan.
+
+## 5. Visual Readability & Juice
+Palette: floor #13161F / grid #1D2230, wall #2B3245 / cover #4A5568, player/bullets #00E5FF (core #FFFFFF), dash afterimage #00E5FF 35%, enemies #FF3B30 / #FF9500 / #FF2D55, gems #30D158 / multiplier #FFD60A / keys #BF5AF2.
+Juice: hitstop 20ms elite / 45ms nuke, hit flash #FFFFFF 60ms, trauma² camera shake, pentatonic pitch escalation on gem pickup by multiplier tier.
+
+## 6. Phased Roadmap (one phase at a time, gate must pass before advancing)
+- **Phase 0 — Scaffold & Headless Harness:** Vite+TS+Pixi v8+Vitest+Zod; rng/types/invariants/step stub; letterboxed arena; `__GAME_DEBUG__`. Gate: `npm run typecheck` + `npm run test` pass.
+- **Phase 1 — Greybox Juice Slice:** twin-stick movement, buffered Phase Dash, auto-rifle + pooling, spatial hash, Swarmer + flow field, hit flash/hitstop/shake, Web Audio SFX.
+- **Phase 2 — Economy, 5x Multiplier, Temp Weapons:** gems/keys, loot vacuum, 1x–5x (drop 1 tier on hit), auto base-weapon tiers, 4 heavy weapons, nukes.
+- **Phase 3 — Wave Director, Roster, Destructible Arenas:** token budget, hazard caps, 90s soft enrage, 5 archetypes, 3 arenas. Gate: 36,000-tick soak <1s, zero invariant violations.
+- **Phase 4 — 3-Act Progression, Room of Fate, Vaults:** arena state machine, all 6 Fates, Act bosses, Endless.
+- **Phase 5 — RunSnapshot Checkpoints & Local Co-op:** Zod save/load, 2–4P co-op, shared economy, revive rings, bounding-box camera. Gate: snapshot round-trip → identical hash after 1,000 ticks.
+- **Phase 6 — Polish & Release:** HUD, boss bar, F3 debug overlay, accessibility, production build for itch.io/GitHub Pages. Gate: zero TS errors, all tests green, 60 FPS at 200+ enemies.
+
+## Status
+- Phase 0: implemented 2026-11-28. Next: Phase 1 only after Kazuo reviews Phase 0 results.
