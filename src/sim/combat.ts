@@ -111,6 +111,9 @@ function damageEnemy(state: WorldState, events: SimEvent[], e: EnemyState, dmg: 
   let rest = dmg;
   if (e.shieldHp > 0) { const absorbed = Math.min(e.shieldHp, rest); e.shieldHp -= absorbed; rest -= absorbed; }
   e.hp -= rest; e.hitFlashTicks = 4;
+  // Every damage source reports its hit (fates, barrels, traps, vanguard):
+  // damage numbers + hit blips used to only exist for direct bullet hits.
+  events.push({ type: "HIT_ENEMY", enemyId: e.id, damage: dmg });
   if (e.hp <= 0) handleKill(state, events, e, owner);
 }
 
