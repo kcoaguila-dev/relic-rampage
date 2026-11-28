@@ -52,6 +52,17 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   const events: SimEvent[] = [];
   if (state.gameOver) return events;
   const rng = Rng.fromState(state.rngState);
+  // Modal phases (portal choice, Fate Temple, victory) put a dialog over the
+  // arena: the world keeps ticking (lockstep, vacuum, progression), but the
+  // player cannot move, fire, dash or nuke behind the dialog, and enemies /
+  // projectiles freeze too — otherwise the run keeps taking damage while the
+  // player is reading. bonus_vault and loot_vacuum stay fully playable.
+  const modalPhase = state.phase === "portal_choice" || state.phase === "fate_temple" || state.phase === "victory";
+  // Frozen input preserves each player's current aim (emptyPlayerInput aims
+  // (1,0), which would snap every weapon to the right behind the dialog).
+  const liveInput: InputFrame = modalPhase
+    ? { tick: state.tick, players: state.players.map((p) => ({ moveX: 0, moveY: 0, aimX: p.aimX, aimY: p.aimY, fire: false, dash: false, nuke: false, interact: false })) }
+    : input;
 
   // Flow field at 10 Hz
   if (state.tick - state.flowTick >= 6) {
@@ -62,15 +73,15 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
 
   // Movement + dash
   for (let i = 0; i < state.players.length; i++) {
-    const p = state.players[i]; const inp = input.players[i];
+    const p = state.players[i]; const inp = liveInput.players[i];
     if (!p || !inp) continue;
     stepPlayerMovement(p, inp, events, state.obstacles, state.tick);
   }
-  stepFiring(state, input, rng, events);
+  stepFiring(state, liveInput, rng, events);
 
   // Nukes: instanced per player, shared consequences. Screen-clear, 999 damage.
   for (let i = 0; i < state.players.length; i++) {
-    const p = state.players[i]; const inp = input.players[i];
+    const p = state.players[i]; const inp = liveInput.players[i];
     if (!p || !inp || !inp.nuke || p.nukes <= 0 || state.enemies.length === 0) continue;
     p.nukes--;
     events.push({ type: "NUKE_TRIGGERED", playerId: p.id });
@@ -81,14 +92,16 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
 
   stepWaveDirector(state, rng, events);
 
-  const eventsBeforeCombat = events.length;
-  stepEnemies(state, events);
-  stepVanguard(state, events);
-  // Taking damage drops the multiplier exactly 1 tier per hurt (never a wipe)
-  for (let i = eventsBeforeCombat; i < events.length; i++) {
-    if (events[i]?.type === "PLAYER_HURT") dropMultiplierTier(state, events);
+  if (!modalPhase) {
+    const eventsBeforeCombat = events.length;
+    stepEnemies(state, events);
+    stepVanguard(state, events);
+    // Taking damage drops the multiplier exactly 1 tier per hurt (never a wipe)
+    for (let i = eventsBeforeCombat; i < events.length; i++) {
+      if (events[i]?.type === "PLAYER_HURT") dropMultiplierTier(state, events);
+    }
+    stepCombat(state, events);
   }
-  stepCombat(state, events);
   // Drops from every kill this tick (bullets + nukes)
   for (const ev of events) {
     if (ev.type === "ENEMY_KILLED") handleKillDrops(state, ev.x, ev.y, (n) => rng.nextInt(n), (a, b) => rng.range(a, b));

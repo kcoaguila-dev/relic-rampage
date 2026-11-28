@@ -4,35 +4,59 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>Relic Rampage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet"/>
 <style>
-  html,body{margin:0;height:100%;background:#0b0d13;color:#e6edf3;font-family:system-ui,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  :root{
+    --ink:#0b0d14; --panel:rgba(19,16,34,.88); --panel2:rgba(29,34,48,.92);
+    --cyan:#00e5ff; --pink:#ff5d8f; --gold:#ffd60a; --violet:#bf5af2;
+    --line:#4a3f6b; --text:#fdf6ff;
+  }
+  html,body{margin:0;height:100%;background:#0b0d13;color:var(--text);font-family:"M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #app{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
   canvas{display:block}
-  #hud{position:fixed;top:12px;left:16px;font-size:13px;letter-spacing:.04em;pointer-events:none;line-height:1.5}
-  #hud b{color:#00e5ff}
+  /* HUD: soft rounded sticker panel */
+  #hud{position:fixed;top:12px;left:12px;font-size:13px;font-weight:500;letter-spacing:.03em;pointer-events:none;line-height:1.55;background:var(--panel);border:2px solid var(--line);border-radius:16px;padding:10px 14px;box-shadow:0 4px 0 rgba(0,0,0,.45),0 0 18px rgba(191,90,242,.15);text-shadow:0 1px 2px rgba(0,0,0,.8)}
+  #hud b{font-weight:800;font-size:15px;background:linear-gradient(90deg,var(--cyan),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:.08em}
+  /* Shared chibi panel + button look for settings / online / save bars */
+  .chibi-panel{background:var(--panel);border:2px solid var(--line);border-radius:16px;box-shadow:0 4px 0 rgba(0,0,0,.45);backdrop-filter:blur(3px)}
+  .chibi-btn{background:linear-gradient(180deg,#2e2a4d,#1d2230);color:var(--text);border:2px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer;font-family:inherit;font-size:12px;font-weight:800;box-shadow:0 3px 0 rgba(0,0,0,.5);transition:transform .06s,border-color .12s,box-shadow .12s}
+  .chibi-btn:hover{border-color:var(--cyan);transform:translateY(-1px);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 10px rgba(0,229,255,.35)}
+  .chibi-btn:active{transform:translateY(1px);box-shadow:0 1px 0 rgba(0,0,0,.5)}
+  .chibi-input{background:#0b0d13;color:var(--text);border:2px solid var(--line);border-radius:999px;padding:5px 10px;font-family:inherit;font-size:12px;outline:none}
+  .chibi-input:focus{border-color:var(--pink)}
+  input[type="checkbox"],input[type="range"]{accent-color:var(--pink)}
 </style>
 </head>
 <body>
 <div id="app"></div>
-<div id="modal" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,14,.72);z-index:10">
-<style>#modal .card{background:#13161f;border:1px solid #2b3245;border-radius:12px;padding:24px;max-width:520px;display:flex;flex-direction:column;gap:10px}#modal button{background:#1d2230;color:#e6edf3;border:1px solid #4a5568;border-radius:8px;padding:10px 14px;text-align:left;cursor:pointer;font-size:14px}#modal button:hover{border-color:#00e5ff}</style>
+<div id="modal" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,5,18,.66);z-index:10">
+<style>
+#modal .card{background:linear-gradient(165deg,#241536 0%,#171226 55%,#101623 100%);border:3px solid var(--ink);outline:2px solid var(--violet);border-radius:22px;padding:26px 28px;max-width:540px;display:flex;flex-direction:column;gap:12px;box-shadow:0 10px 0 rgba(0,0,0,.5),0 0 34px rgba(191,90,242,.35);color:var(--text)}
+#modal .card h2{margin:0;font-weight:800;font-size:24px;letter-spacing:.03em;background:linear-gradient(90deg,var(--gold),var(--pink),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent;text-align:center}
+#modal .card p{margin:0;text-align:center;line-height:1.6}
+#modal button{background:linear-gradient(180deg,#352c58,#1d2230);color:var(--text);border:2px solid var(--line);border-radius:999px;padding:11px 16px;text-align:left;cursor:pointer;font-family:inherit;font-size:14px;font-weight:800;box-shadow:0 4px 0 rgba(0,0,0,.5);transition:transform .06s,border-color .12s,box-shadow .12s}
+#modal button:hover{border-color:var(--cyan);transform:translateY(-1px) scale(1.01);box-shadow:0 5px 0 rgba(0,0,0,.5),0 0 12px rgba(0,229,255,.4)}
+#modal button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.5)}
+#modal button small{font-weight:500;opacity:.85}
+</style>
 </div>
-<div id="settings" style="position:fixed;right:12px;top:12px;background:rgba(10,12,20,.75);border:1px solid #4a5568;border-radius:8px;padding:8px 10px;font-size:12px;z-index:9">
-<label>Shake <input id="set-shake" type="range" min="0" max="100" value="100" style="width:90px;vertical-align:middle"/></label>
-<label style="margin-left:8px"><input id="set-colorblind" type="checkbox"/> Colorblind palette</label>
-<label style="margin-left:8px"><input id="set-mute" type="checkbox"/> Mute</label>
+<div id="settings" class="chibi-panel" style="position:fixed;right:12px;top:12px;padding:9px 12px;font-size:12px;font-weight:500;z-index:9">
+<label>💥 Shake <input id="set-shake" type="range" min="0" max="100" value="100" style="width:90px;vertical-align:middle"/></label>
+<label style="margin-left:8px"><input id="set-colorblind" type="checkbox"/> 🌈 Colorblind palette</label>
+<label style="margin-left:8px"><input id="set-mute" type="checkbox"/> 🔇 Mute</label>
 <span style="opacity:.7;margin-left:8px">F3 = debug overlay</span>
 </div>
 <div id="savebar" style="position:fixed;right:12px;bottom:12px;display:flex;gap:6px;z-index:9">
-<button id="btn-continue" style="display:none">▶ Continue checkpoint</button>
-<button id="btn-export">Export save</button>
-<label style="background:#1d2230;border:1px solid #4a5568;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px">Import save<input id="file-import" type="file" accept="application/json" style="display:none"/></label>
+<button id="btn-continue" class="chibi-btn" style="display:none">▶ Continue checkpoint</button>
+<button id="btn-export" class="chibi-btn">💾 Export save</button>
+<label class="chibi-btn" style="display:inline-block">📥 Import save<input id="file-import" type="file" accept="application/json" style="display:none"/></label>
 </div>
 <div id="touch-ui" style="display:none">
 <style>
-#btn-dash,#btn-nuke{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));width:68px;height:68px;border-radius:50%;border:2px solid rgba(230,237,243,.55);background:rgba(20,24,36,.55);color:#e6edf3;font-size:13px;font-weight:700;z-index:8;touch-action:none}
+#btn-dash,#btn-nuke{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));width:68px;height:68px;border-radius:50%;border:3px solid var(--ink);outline:2px solid rgba(230,237,243,.55);background:rgba(53,44,88,.65);color:#fff;font-family:inherit;font-size:13px;font-weight:800;z-index:8;touch-action:none;box-shadow:0 4px 0 rgba(0,0,0,.5)}
 #btn-dash{right:22px}
-#btn-nuke{right:104px;border-color:rgba(255,93,115,.7)}
+#btn-nuke{right:104px;background:rgba(150,30,60,.65)}
 #stick-base{position:fixed;width:116px;height:116px;border-radius:50%;border:2px solid rgba(230,237,243,.35);background:rgba(20,24,36,.3);display:none;z-index:7;pointer-events:none;transform:translate(-50%,-50%)}
 #stick-knob{position:absolute;width:52px;height:52px;border-radius:50%;background:rgba(0,229,255,.45);border:2px solid rgba(230,237,243,.6);transform:translate(-50%,-50%);left:50%;top:50%}
 </style>
@@ -40,19 +64,18 @@
 <button id="btn-dash">DASH</button>
 <div id="stick-base"><div id="stick-knob"></div></div>
 </div>
-<div id="onlinebar" style="position:fixed;left:12px;bottom:12px;z-index:9;background:rgba(10,12,20,.75);border:1px solid #4a5568;border-radius:8px;padding:8px 10px;font-size:12px;display:flex;flex-direction:column;gap:6px;max-width:360px">
-<style>#onlinebar button{background:#1d2230;color:#e6edf3;border:1px solid #4a5568;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px}#onlinebar button:hover{border-color:#00e5ff}#onlinebar input{background:#0b0d13;color:#e6edf3;border:1px solid #4a5568;border-radius:6px;padding:4px 6px;font-size:12px}</style>
-<div><b>Online co-op</b> · <span id="online-status" style="opacity:.85">local play</span></div>
+<div id="onlinebar" class="chibi-panel" style="position:fixed;left:12px;bottom:12px;z-index:9;padding:10px 12px;font-size:12px;display:flex;flex-direction:column;gap:7px;max-width:360px">
+<div><b style="background:linear-gradient(90deg,var(--cyan),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent;font-weight:800">✨ Online co-op</b> · <span id="online-status" style="opacity:.85">local play</span></div>
 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-<button id="btn-create-room">Create room</button>
-<input id="input-room-code" placeholder="CODE" size="7" style="text-transform:uppercase"/>
-<button id="btn-join-room">Join</button>
-<button id="btn-start-online" style="display:none">▶ Start run</button>
+<button id="btn-create-room" class="chibi-btn">Create room</button>
+<input id="input-room-code" class="chibi-input" placeholder="CODE" size="7" style="text-transform:uppercase"/>
+<button id="btn-join-room" class="chibi-btn">Join</button>
+<button id="btn-start-online" class="chibi-btn" style="display:none">▶ Start run</button>
 </div>
-<input id="input-relay" placeholder="relay URL (wss://…workers.dev)" size="36"/>
+<input id="input-relay" class="chibi-input" placeholder="relay URL (wss://…workers.dev)" size="36"/>
 <div id="online-share" style="display:none;word-break:break-all;opacity:.85"></div>
 </div>
-<div id="hud"><b>RELIC RAMPAGE</b> — Phase 0 greybox<br/><span id="debug-stats">tick 0 · fps 0</span><br/>loading…</div>
+<div id="hud"><b>RELIC RAMPAGE</b> — loading…<br/><span id="debug-stats">tick 0 · fps 0</span></div>
 <script type="module" src="/src/main.ts"></script>
 <script>
 window.__BOOT_STAGE__ = "shell";
