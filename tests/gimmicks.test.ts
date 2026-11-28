@@ -102,6 +102,57 @@ describe("floor traps", () => {
   });
 });
 
+describe("elites & splitters (content iteration B)", () => {
+  it("a killed splitter bursts into exactly two minis", () => {
+    const s = createWorld(601);
+    s.nextSpawnTick = Number.MAX_SAFE_INTEGER;
+    const sp = spawnEnemy(s, "splitter", 700, 300);
+    const evs: ReturnType<typeof stepWorld> = [];
+    detonateBarrel(s, evs, 700, 300, undefined);
+    expect(sp.hp).toBeLessThanOrEqual(0);
+    const minis = s.enemies.filter((e) => e.kind === "mini");
+    expect(minis.length).toBe(2);
+    expect(minis.every((m) => m.hp === m.maxHp && !m.elite)).toBe(true);
+  });
+
+  it("the director promotes spawn slot 6 (stage >= 2) to an elite", () => {
+    const s = createWorld(602);
+    s.arenaIndex = 2; // global stage 2: elites + splitters unlocked
+    s.wavePlan = Array.from({ length: 20 }, () => "brute");
+    s.wavePlanIndex = 0;
+    s.nextSpawnTick = 0;
+    const order = new Map<number, boolean>();
+    for (let t = 0; t < 900 && order.size < 8; t++) {
+      stepWorld(s, emptyInputFrame(s.tick, 1));
+      for (const e of s.enemies) if (!order.has(e.id)) order.set(e.id, e.elite);
+    }
+    const flags = [...order.values()];
+    expect(flags.length).toBeGreaterThanOrEqual(7);
+    expect(flags[6]).toBe(true);
+    expect(flags.filter(Boolean).length).toBe(1);
+    const elite = s.enemies.find((e) => e.elite);
+    expect(elite).toBeDefined();
+    expect(elite?.maxHp).toBe(240 * 3);
+  });
+
+  it("an elite kill pays 5x score and drops a guaranteed key", () => {
+    const s = createWorld(603);
+    s.nextSpawnTick = Number.MAX_SAFE_INTEGER;
+    const p = s.players[0]; if (!p) throw new Error("player");
+    const e = spawnEnemy(s, "runner", p.x + 130, p.y, true);
+    e.hp = 5; // one bullet finishes it
+    const score0 = s.shared.score;
+    for (let t = 0; t < 90 && e.hp > 0; t++) {
+      const f = emptyInputFrame(s.tick, 1); const inp = f.players[0]; if (!inp) throw new Error("input");
+      inp.aimX = 1; inp.aimY = 0; inp.fire = true;
+      stepWorld(s, f);
+    }
+    expect(e.hp).toBeLessThanOrEqual(0);
+    expect(s.shared.score - score0).toBeGreaterThanOrEqual(500);
+    expect(s.pickups.some((pk) => pk.kind === "key")).toBe(true);
+  });
+});
+
 describe("arena layouts", () => {
   it("all four layouts: spawn clear, traps off obstacles, every gate reaches the centre", () => {
     const gates: Array<readonly [number, number]> = [

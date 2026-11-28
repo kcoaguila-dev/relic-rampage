@@ -11,9 +11,16 @@ export function dropPickup(state: WorldState, kind: PickupState["kind"], x: numb
 }
 
 /** Called for every ENEMY_KILLED event position. Deterministic drop table driven by totalKills. */
-export function handleKillDrops(state: WorldState, x: number, y: number, rngNextInt: (n: number) => number, rngRange: (a: number, b: number) => number): void {
+export function handleKillDrops(state: WorldState, x: number, y: number, rngNextInt: (n: number) => number, rngRange: (a: number, b: number) => number, elite = false): void {
   state.shared.totalKills++;
   dropPickup(state, "gem", x + rngRange(-14, 14), y + rngRange(-14, 14), 1);
+  // Elites are the key faucet: a guaranteed key + bonus gems makes them a
+  // focus target and keeps the Fate Temple (1 key) affordable every arena or two.
+  if (elite) {
+    dropPickup(state, "key", x, y, 1);
+    dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 1);
+    dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 1);
+  }
   if (state.shared.totalKills % 25 === 0) dropPickup(state, "key", x, y, 1);
   if (state.shared.totalKills % 20 === 0) {
     const ids = ["minigun", "flamethrower", "sawblade", "railgun"];

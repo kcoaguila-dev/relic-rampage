@@ -39,6 +39,8 @@ export interface EnemyState {
   radius: number; speed: number; contactDamage: number;
   shieldHp: number; maxShieldHp: number; shootCooldownTicks: number; spawnCooldownTicks: number;
   markedTicks: number;
+  /** Elite variant: bigger, tougher, worth 5x score and a guaranteed key. */
+  elite: boolean;
 }
 export interface CoverState { x: number; y: number; w: number; h: number; destructible: boolean; hp: number; maxHp: number; /** Explosive relic urn: detonates in a 130px AoE when destroyed. */ explosive?: boolean; }
 
@@ -92,7 +94,7 @@ export interface WorldState {
 
 export type SimEvent =
   | { type: "HIT_ENEMY"; enemyId: number; damage: number }
-  | { type: "ENEMY_KILLED"; enemyId: number; x: number; y: number }
+  | { type: "ENEMY_KILLED"; enemyId: number; x: number; y: number; elite: boolean }
   | { type: "PLAYER_DASH"; playerId: number }
   | { type: "PLAYER_HURT"; playerId: number }
   | { type: "NUKE_TRIGGERED"; playerId: number }

@@ -147,8 +147,12 @@ export class Renderer {
         this.camera.addTrauma(0.25); this.camera.hitstop(20, now);
         this.decals.push({ kind: "splat", x: e.x, y: e.y, angle: 0, seed: e.enemyId });
         const dead = state?.enemies.find((en) => en.id === e.enemyId);
-        const colors: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite };
+        const colors: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite, splitter: 0xbf5af2, mini: PALETTE.enemy };
         this.spawnKillParticles(e.x, e.y, colors[dead?.kind ?? ""] ?? 0xff3b30);
+        if (e.elite) {
+          this.spawnKillParticles(e.x, e.y, 0xffd60a);
+          this.spawnFloater(e.x, e.y - 34, "ELITE DOWN — KEY!", 26, 0xffd60a, 1.0);
+        }
         // Kill streaks: kills chained within 2.5s escalate the callout.
         if (now - this.lastKillAt > 2500) this.streak = 0;
         this.lastKillAt = now;
@@ -360,7 +364,7 @@ export class Renderer {
       else if (pk.kind === "nuke") g.circle(pk.x, pk.y, 10).fill(PALETTE.key).stroke({ width: 2, color: 0xffffff });
       else g.rect(pk.x - 10, pk.y - 10, 20, 20).fill(PALETTE.multiplier).stroke({ width: 2, color: 0xffffff });
     }
-    const kindColor: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite };
+    const kindColor: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite, splitter: 0xbf5af2, mini: PALETTE.enemy };
     for (const e of state.enemies) {
       const flash = e.hitFlashTicks > 0;
       const eTex = getSpriteTexture(spriteKeyForEnemy(e.kind, state.actIndex));
@@ -379,6 +383,7 @@ export class Renderer {
       } else {
         g.circle(e.x, e.y, e.radius).fill(flash ? 0xffffff : (kindColor[e.kind] ?? PALETTE.enemy));
       }
+      if (e.elite) this.fx.circle(e.x, e.y, e.radius + 8).stroke({ width: 3, color: 0xffd60a, alpha: 0.85 });
       if (e.shieldHp > 0) this.fx.circle(e.x, e.y, e.radius + 5).stroke({ width: 3, color: PALETTE.shield });
       if (e.markedTicks > 0) this.fx.circle(e.x, e.y, e.radius + 9).stroke({ width: 2, color: PALETTE.multiplier });
       if (e.hp < e.maxHp) this.fx.rect(e.x - e.radius, e.y - e.radius - 10, e.radius * 2 * Math.max(0, e.hp / e.maxHp), 4).fill(PALETTE.enemy);

@@ -82,7 +82,7 @@ describe("floor decals (Phase B)", () => {
     const r = new Renderer();
     const s = createWorld(7, 1);
     const p = s.players[0]; if (!p) throw new Error("no player");
-    r.handleEvents([{ type: "ENEMY_KILLED", enemyId: 42, x: 300, y: 200 }], 0, s);
+    r.handleEvents([{ type: "ENEMY_KILLED", enemyId: 42, x: 300, y: 200, elite: false }], 0, s);
     r.handleEvents([{ type: "NUKE_TRIGGERED", playerId: 0 }], 0, s);
     expect(r.decals.length).toBe(2);
     expect(r.decals.all[0]).toMatchObject({ kind: "splat", x: 300, y: 200 });

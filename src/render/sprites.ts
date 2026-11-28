@@ -99,7 +99,8 @@ export function bossKeyForAct(actIndex: number): SpriteKey {
 export function spriteKeyForEnemy(kind: string, actIndex: number): SpriteKey | undefined {
   if (kind === "boss") return bossKeyForAct(actIndex);
   if (kind === "swarmer" || kind === "runner" || kind === "spitter" || kind === "brute" || kind === "totem") return kind;
-  return undefined;
+  if (kind === "mini") return "swarmer"; // a splitter's offspring reads as a baby swarmer
+  return undefined; // splitter: distinct violet vector form (no sprite yet)
 }
 
 export function weaponKeyFor(weaponId: string | null): SpriteKey {

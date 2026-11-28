@@ -99,7 +99,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     p.nukes--;
     events.push({ type: "NUKE_TRIGGERED", playerId: p.id });
     for (const e of state.enemies) {
-      if (e.hp > 0) { e.hp = 0; state.shared.score += 100 * state.shared.multiplierTier; events.push({ type: "ENEMY_KILLED", enemyId: e.id, x: e.x, y: e.y }); }
+      if (e.hp > 0) { e.hp = 0; state.shared.score += (e.elite ? 500 : 100) * state.shared.multiplierTier; events.push({ type: "ENEMY_KILLED", enemyId: e.id, x: e.x, y: e.y, elite: e.elite }); }
     }
   }
 
@@ -118,7 +118,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   }
   // Drops from every kill this tick (bullets + nukes)
   for (const ev of events) {
-    if (ev.type === "ENEMY_KILLED") handleKillDrops(state, ev.x, ev.y, (n) => rng.nextInt(n), (a, b) => rng.range(a, b));
+    if (ev.type === "ENEMY_KILLED") handleKillDrops(state, ev.x, ev.y, (n) => rng.nextInt(n), (a, b) => rng.range(a, b), ev.elite);
   }
   stepEconomy(state, events);
   stepProgression(state, rng, events);

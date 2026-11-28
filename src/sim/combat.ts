@@ -27,16 +27,18 @@ export function clampEnemyToArena(e: EnemyState): void {
 }
 
 // ---------------- spawning ----------------
-export function spawnEnemy(state: WorldState, kind: string, x: number, y: number): EnemyState {
+export function spawnEnemy(state: WorldState, kind: string, x: number, y: number, elite = false): EnemyState {
   const def = ENEMIES[kind] ?? ENEMIES["swarmer"];
   if (!def) throw new Error("enemy table empty");
+  const hpMul = elite ? 3 : 1;
   const e: EnemyState = {
     id: state.nextEntityId++, kind: def.id, x, y, vx: 0, vy: 0,
-    hp: def.hp, maxHp: def.hp, hitFlashTicks: 0, attackCooldownTicks: 0,
-    radius: def.radius, speed: def.speed, contactDamage: def.contactDamage,
-    shieldHp: def.shieldHp, maxShieldHp: def.shieldHp,
+    hp: def.hp * hpMul, maxHp: def.hp * hpMul, hitFlashTicks: 0, attackCooldownTicks: 0,
+    radius: Math.round(def.radius * (elite ? 1.35 : 1)), speed: def.speed * (elite ? 0.92 : 1), contactDamage: Math.round(def.contactDamage * (elite ? 1.5 : 1)),
+    shieldHp: def.shieldHp * hpMul, maxShieldHp: def.shieldHp * hpMul,
     shootCooldownTicks: SPIT_COOLDOWN_TICKS, spawnCooldownTicks: TOTEM_SPAWN_TICKS,
     markedTicks: 0,
+    elite,
   };
   state.enemies.push(e); return e;
 }
@@ -113,8 +115,13 @@ function damageEnemy(state: WorldState, events: SimEvent[], e: EnemyState, dmg: 
 }
 
 function handleKill(state: WorldState, events: SimEvent[], e: EnemyState, owner: PlayerState | undefined): void {
-  state.shared.score += 100 * state.shared.multiplierTier;
-  events.push({ type: "ENEMY_KILLED", enemyId: e.id, x: e.x, y: e.y });
+  state.shared.score += (e.elite ? 500 : 100) * state.shared.multiplierTier;
+  events.push({ type: "ENEMY_KILLED", enemyId: e.id, x: e.x, y: e.y, elite: e.elite });
+  // Splitters burst into two minis — kill one problem, get two smaller ones.
+  if (e.kind === "splitter") {
+    spawnEnemy(state, "mini", e.x - 16, e.y, false);
+    spawnEnemy(state, "mini", e.x + 16, e.y, false);
+  }
   if (!owner) return;
   // Fate of Phase: kill during / within 1s of a dash -> 50% recharge refund + shockwave
   if (owner.fates.includes("phase") && state.tick - owner.lastDashTick <= 60) {

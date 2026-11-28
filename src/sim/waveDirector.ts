@@ -33,6 +33,7 @@ export function buildWavePlan(rng: Rng, actIndex: number, arenaIndex: number): s
     ["swarmer", 46],
     ["runner", g === 0 ? 12 : 26],
     ["spitter", g >= 1 ? (actIndex >= 2 ? 14 : 10) : 0],
+    ["splitter", g >= 2 ? 8 : 0],
     ["brute", g >= 2 ? 9 : 0],
     ["totem", g >= 3 ? 5 : 0],
   ];
@@ -94,7 +95,12 @@ export function stepWaveDirector(state: WorldState, rng: Rng, events: SimEvent[]
       for (let i = 0; i < n; i++) {
         const kind = state.wavePlan[state.wavePlanIndex] ?? "swarmer";
         const gate = burst.gates[i % burst.gates.length] ?? GATES[0];
-        if (gate) spawnEnemy(state, kind, gate[0] + rng.range(-26, 26), gate[1] + rng.range(-26, 26));
+        // Elites: every 13th spawn slot (from stage 2) promotes a mid-tier
+        // enemy — a focus target with a guaranteed key drop.
+        const elite = state.wavePlanIndex % 13 === 6
+          && (kind === "brute" || kind === "runner" || kind === "spitter")
+          && globalStage(state.actIndex, state.arenaIndex) >= 2;
+        if (gate) spawnEnemy(state, kind, gate[0] + rng.range(-26, 26), gate[1] + rng.range(-26, 26), elite);
         state.wavePlanIndex++;
       }
       state.nextSpawnTick = state.tick + 90 + spawnIntervalTicks(state) * 2;
