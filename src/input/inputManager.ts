@@ -15,7 +15,12 @@ export class InputManager {
   /** Test seam: when set, poll() uses these pads instead of navigator.getGamepads(). */
   padsOverride: readonly (Gamepad | null)[] | null = null;
   /** Programmatic key state (used by attach() listeners and by tests). */
-  pressKey(key: string, down: boolean): void { if (down) this.keys.add(key); else this.keys.delete(key); }
+  pressKey(key: string, down: boolean): void { if (down) { this.keys.add(key); this.kbmUsed = true; } else this.keys.delete(key); }
+  /** Latched on the first keyboard/mouse activity: from then on a merely-connected
+   *  gamepad must never overwrite P1's KBM input (an idle pad fighting the mouse
+   *  was a real failure mode: it zeroed move/fire mid-run). Pad-only players never
+   *  touch KBM, so the fallback below still serves them. */
+  private kbmUsed = false;
   /** Alt-tab / tab-hide safety: never leave movement or fire stuck on. */
   clearTransient(): void { this.keys.clear(); this.mouseDown = false; this.stickPointerId = null; this.stickOrigin = null; this.stickCurrent = null; this.stickVec = { x: 0, y: 0 }; }
   mouseX = 0; mouseY = 0; mouseDown = false;
@@ -33,8 +38,8 @@ export class InputManager {
     window.addEventListener("keyup", (e) => this.pressKey(e.key.toLowerCase(), false));
     window.addEventListener("blur", () => this.clearTransient());
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.clearTransient(); });
-    window.addEventListener("mousemove", (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; });
-    window.addEventListener("mousedown", () => { this.mouseDown = true; });
+    window.addEventListener("mousemove", (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; this.kbmUsed = true; });
+    window.addEventListener("mousedown", () => { this.mouseDown = true; this.kbmUsed = true; });
     window.addEventListener("mouseup", () => { this.mouseDown = false; });
     window.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "touch") this.touchMode = true;
@@ -95,12 +100,9 @@ export class InputManager {
       p0.dash = this.keys.has("shift") || this.keys.has(" ");
       p0.nuke = this.keys.has("q");
       p0.interact = this.keys.has("e");
-      const kbmActive = p0.moveX !== 0 || p0.moveY !== 0 || p0.fire || p0.dash;
-      // 1P only: KBM wins while active; the pad is a fallback for an idle KBM.
-      // (Previously padInto ran even when KBM was active in 1P and overwrote it with
-      // centred-stick zeroes whenever a gamepad was merely connected.)
+      // 1P only: the pad is a fallback solely until KBM is first used (kbmUsed latch).
       // Co-op: P1 is KBM-only — pads[0..2] belong strictly to P2-P4 below.
-      if (!kbmActive && state.players.length === 1) this.padInto(p0, pads[0]);
+      if (!this.kbmUsed && state.players.length === 1) this.padInto(p0, pads[0]);
     }
     for (let i = 1; i < frame.players.length; i++) {
       const out = frame.players[i]; if (out) this.padInto(out, pads[i - 1]);

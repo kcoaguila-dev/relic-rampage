@@ -6,6 +6,13 @@ import { Camera } from "./camera.js";
 
 interface Ghost { x: number; y: number; ttl: number; }
 
+/** Barrel tip 34px from the player along the aim DIRECTION (aim itself is unnormalized). */
+export function barrelEndpoint(x: number, y: number, aimX: number, aimY: number): [number, number] {
+  const len = Math.hypot(aimX, aimY);
+  if (len < 0.001) return [x, y];
+  return [x + (aimX / len) * 34, y + (aimY / len) * 34];
+}
+
 export class Renderer {
   debugOverlay = false;
   readonly app = new Application();
@@ -140,9 +147,11 @@ export class Renderer {
       }
       g.circle(p.x, p.y, 20).fill(color);
       g.circle(p.x, p.y, 8).fill(PALETTE.playerCore);
-      // Gun barrel on the fx layer: a lineTo on the shape-heavy main Graphics path can
-      // inherit a stale path origin in Pixi v8 (the (0,0) stray-line class of bug).
-      this.fx.moveTo(p.x, p.y); this.fx.lineTo(p.x + p.aimX * 34, p.y + p.aimY * 34).stroke({ width: 3, color });
+      // Gun barrel: aim is a RAW world-space delta (mouse scheme) whose magnitude is
+      // the distance to the cursor — it must be normalized before scaling, or the
+      // "barrel" becomes a screen-long ray toward the cursor (the death-screen line).
+      const bp = barrelEndpoint(p.x, p.y, p.aimX, p.aimY);
+      this.fx.moveTo(p.x, p.y); this.fx.lineTo(bp[0], bp[1]).stroke({ width: 3, color });
       if (p.hp < p.maxHp) g.rect(p.x - 20, p.y - 32, 40 * Math.max(0, p.hp / p.maxHp), 4).fill(color);
     }
   }

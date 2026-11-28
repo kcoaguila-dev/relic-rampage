@@ -62,3 +62,41 @@ describe("KBM / gamepad assignment", () => {
     expect(f.players[0]?.fire).toBe(false);
   });
 });
+
+import { barrelEndpoint } from "../src/render/renderer.js";
+
+describe("move + shoot simultaneously (regression: Kazuo's report)", () => {
+  it("KBM move and fire coexist in the same poll, sustained, even with a pad connected", () => {
+    const im = new InputManager();
+    im.padsOverride = [fakePad(0, 0)]; // neutral pad plugged in
+    im.pressKey("w", true); im.pressKey("d", true); im.mouseDown = true;
+    const s = createWorld(1, 1);
+    for (let i = 0; i < 120; i++) {
+      const f = im.poll(s, s2w);
+      expect(f.players[0]?.moveX).toBe(1);
+      expect(f.players[0]?.moveY).toBe(-1);
+      expect(f.players[0]?.fire).toBe(true);
+    }
+  });
+  it("once KBM is used, an idle pad never takes P1 back over after keys are released", () => {
+    const im = new InputManager();
+    im.padsOverride = [fakePad(-1, 0)]; // pad pushing LEFT the whole time
+    im.pressKey("d", true);
+    const s = createWorld(1, 1);
+    expect(im.poll(s, s2w).players[0]?.moveX).toBe(1);
+    im.pressKey("d", false); // hands off everything — pad must NOT hijack
+    const f = im.poll(s, s2w);
+    expect(f.players[0]?.moveX).toBe(0);
+    expect(f.players[0]?.fire).toBe(false);
+  });
+});
+
+describe("gun barrel endpoint (regression: the death-screen line)", () => {
+  it("a far-away cursor still yields a 34px barrel, not a screen-long ray", () => {
+    const [ex, ey] = barrelEndpoint(960, 540, -900, -500); // mouse parked top-left
+    expect(Math.hypot(ex - 960, ey - 540)).toBeCloseTo(34);
+  });
+  it("zero aim draws no barrel", () => {
+    expect(barrelEndpoint(100, 100, 0, 0)).toEqual([100, 100]);
+  });
+});
