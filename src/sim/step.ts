@@ -2,7 +2,8 @@ import { Rng } from "./rng.js";
 import { assertWorldInvariants } from "./invariants.js";
 import { computeFlowField, worldToTile } from "./flowField.js";
 import { stepPlayerMovement } from "./movement.js";
-import { RIFLE_COOLDOWN_TICKS, spawnProjectile, spawnSwarmer, stepCombat, stepEnemies } from "./combat.js";
+import { spawnSwarmer, stepCombat, stepEnemies, stepFiring } from "./combat.js";
+import { dropMultiplierTier, handleKillDrops, stepEconomy } from "./economy.js";
 import {
   ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
   type InputFrame, type PlayerState, type SimEvent, type WorldState,
@@ -31,7 +32,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
   const state: WorldState = {
     tick: 0, seed, rngState: rng.state,
     actIndex: 1, arenaIndex: 0, phase: "combat", arenaTimeTicks: 0,
-    shared: { gems: 0, keys: 0, score: 0, multiplierTier: 1, multiplierProgress: 0 },
+    shared: { gems: 0, keys: 0, score: 0, multiplierTier: 1, multiplierProgress: 0, totalGemsCollected: 0, totalKills: 0 },
     players, enemies: [], projectiles: [], pickups: [], nextEntityId: 1000,
     flowDistances: [], flowTick: -999,
   };
@@ -51,13 +52,23 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     state.flowTick = state.tick;
   }
 
-  // Movement + dash, then firing
+  // Movement + dash
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = input.players[i];
     if (!p || !inp) continue;
     stepPlayerMovement(p, inp, events);
-    if (p.fireCooldownTicks > 0) p.fireCooldownTicks--;
-    if (inp.fire && p.fireCooldownTicks === 0) { spawnProjectile(state, p); p.fireCooldownTicks = RIFLE_COOLDOWN_TICKS; }
+  }
+  stepFiring(state, input, rng, events);
+
+  // Nukes: instanced per player, shared consequences. Screen-clear, 999 damage.
+  for (let i = 0; i < state.players.length; i++) {
+    const p = state.players[i]; const inp = input.players[i];
+    if (!p || !inp || !inp.nuke || p.nukes <= 0 || state.enemies.length === 0) continue;
+    p.nukes--;
+    events.push({ type: "NUKE_TRIGGERED", playerId: p.id });
+    for (const e of state.enemies) {
+      if (e.hp > 0) { e.hp = 0; state.shared.score += 100 * state.shared.multiplierTier; events.push({ type: "ENEMY_KILLED", enemyId: e.id, x: e.x, y: e.y }); }
+    }
   }
 
   // Spawner (deterministic via sim RNG)
@@ -66,8 +77,18 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     if (gate) spawnSwarmer(state, gate[0] + rng.range(-30, 30), gate[1] + rng.range(-30, 30));
   }
 
+  const eventsBeforeCombat = events.length;
   stepEnemies(state, events);
+  // Taking damage drops the multiplier exactly 1 tier per hurt (never a wipe)
+  for (let i = eventsBeforeCombat; i < events.length; i++) {
+    if (events[i]?.type === "PLAYER_HURT") dropMultiplierTier(state, events);
+  }
   stepCombat(state, events);
+  // Drops from every kill this tick (bullets + nukes)
+  for (const ev of events) {
+    if (ev.type === "ENEMY_KILLED") handleKillDrops(state, ev.x, ev.y, (n) => rng.nextInt(n), (a, b) => rng.range(a, b));
+  }
+  stepEconomy(state, events);
 
   state.rngState = rng.state;
   state.tick++; state.arenaTimeTicks++;

@@ -57,7 +57,12 @@ export class Renderer {
       if (gh.ttl <= 0) { this.ghosts.splice(i, 1); continue; }
       g.circle(gh.x, gh.y, 20).fill({ color: PALETTE.player, alpha: 0.35 * (gh.ttl / 0.25) });
     }
-    for (const pk of state.pickups) g.circle(pk.x, pk.y, 7).fill(pk.kind === "gem" ? PALETTE.gem : PALETTE.key);
+    for (const pk of state.pickups) {
+      if (pk.kind === "gem") g.circle(pk.x, pk.y, 7).fill(PALETTE.gem);
+      else if (pk.kind === "key") g.circle(pk.x, pk.y, 8).fill(PALETTE.key);
+      else if (pk.kind === "nuke") g.circle(pk.x, pk.y, 10).fill(PALETTE.key).stroke({ width: 2, color: 0xffffff });
+      else g.rect(pk.x - 10, pk.y - 10, 20, 20).fill(PALETTE.multiplier).stroke({ width: 2, color: 0xffffff });
+    }
     for (const e of state.enemies) {
       const flash = e.hitFlashTicks > 0;
       g.circle(e.x, e.y, 16).fill(flash ? 0xffffff : PALETTE.enemy);

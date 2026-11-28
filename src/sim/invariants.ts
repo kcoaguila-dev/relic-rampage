@@ -19,7 +19,7 @@ export function assertWorldInvariants(state: WorldState): void {
   }
   for (const e of state.enemies) { checkEntity(`enemy ${e.id}`, e.x, e.y); if (e.hp < 0) fail(`enemy ${e.id} negative hp`); }
   for (const pr of state.projectiles) { if (pr.lifeTicks === 0) continue; checkEntity(`projectile ${pr.id}`, pr.x, pr.y); if (pr.lifeTicks < 0) fail("projectile negative life"); }
-  if (state.shared.gems < 0 || state.shared.keys < 0 || state.shared.score < 0) fail("negative economy");
+  if (state.shared.gems < 0 || state.shared.keys < 0 || state.shared.score < 0 || state.shared.totalGemsCollected < 0 || state.shared.totalKills < 0) fail("negative economy");
   if (state.shared.multiplierTier < 1 || state.shared.multiplierTier > 5) fail("multiplierTier out of 1..5");
   if (state.shared.multiplierProgress < 0 || state.shared.multiplierProgress > 1) fail("multiplierProgress out of 0..1");
 }

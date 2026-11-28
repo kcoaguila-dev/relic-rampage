@@ -44,4 +44,5 @@ Juice: hitstop 20ms elite / 45ms nuke, hit flash #FFFFFF 60ms, trauma² camera s
 
 ## Status
 - Phase 0: implemented 2026-11-28 (commit d8ca840).
-- Phase 1: implemented 2026-11-28 — greybox slice playable (dash i-frames, rifle, spatial hash, flow field, swarmers, juice, synth). Next: Phase 2 only after Kazuo reviews Phase 1.
+- Phase 1: implemented 2026-11-28 — greybox slice playable (dash i-frames, rifle, spatial hash, flow field, swarmers, juice, synth).
+- Phase 2: implemented 2026-11-28 — gems/keys + magnet + loot vacuum, 5x multiplier (drop 1 tier on hit), base tier auto-scaling at gem thresholds, 4 battery temp weapons, nukes. Next: Phase 3 only after Kazuo reviews Phase 2.

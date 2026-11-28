@@ -1,0 +1,94 @@
+import { FIXED_DT, type PickupState, type SimEvent, type WorldState } from "./types.js";
+import { baseTierForGems } from "../data/weapons.js";
+
+export const MAGNET_RADIUS = 150;
+export const COLLECT_RADIUS = 30;
+export const MULTIPLIER_GEM_PROGRESS = 0.12;
+
+export function dropPickup(state: WorldState, kind: PickupState["kind"], x: number, y: number, value = 1, weaponId: string | null = null): PickupState {
+  const pk: PickupState = { id: state.nextEntityId++, kind, x, y, value, weaponId };
+  state.pickups.push(pk); return pk;
+}
+
+/** Called for every ENEMY_KILLED event position. Deterministic drop table driven by totalKills. */
+export function handleKillDrops(state: WorldState, x: number, y: number, rngNextInt: (n: number) => number, rngRange: (a: number, b: number) => number): void {
+  state.shared.totalKills++;
+  dropPickup(state, "gem", x + rngRange(-14, 14), y + rngRange(-14, 14), 1);
+  if (state.shared.totalKills % 25 === 0) dropPickup(state, "key", x, y, 1);
+  if (state.shared.totalKills % 20 === 0) {
+    const ids = ["minigun", "flamethrower", "sawblade", "railgun"];
+    const wid = ids[rngNextInt(ids.length)] ?? "minigun";
+    dropPickup(state, "weapon", x + rngRange(-24, 24), y, 0, wid);
+  }
+  if (state.shared.totalKills % 50 === 0) dropPickup(state, "nuke", x, y + 20, 1);
+}
+
+export function addMultiplierProgress(state: WorldState, amount: number, events: SimEvent[]): void {
+  if (state.shared.multiplierTier >= 5) { state.shared.multiplierProgress = 1; return; }
+  state.shared.multiplierProgress += amount;
+  while (state.shared.multiplierProgress >= 1 && state.shared.multiplierTier < 5) {
+    state.shared.multiplierProgress -= 1; state.shared.multiplierTier++;
+    events.push({ type: "MULTIPLIER_UP", tier: state.shared.multiplierTier });
+  }
+  if (state.shared.multiplierTier >= 5) state.shared.multiplierProgress = 1;
+}
+
+/** Damage drops exactly 1 tier, never a full wipe. */
+export function dropMultiplierTier(state: WorldState, events: SimEvent[]): void {
+  if (state.shared.multiplierTier > 1) {
+    state.shared.multiplierTier--; state.shared.multiplierProgress = 0;
+    events.push({ type: "MULTIPLIER_DOWN", tier: state.shared.multiplierTier });
+  }
+}
+
+export function triggerLootVacuum(state: WorldState): void { state.phase = "loot_vacuum"; }
+
+export function stepEconomy(state: WorldState, events: SimEvent[]): void {
+  const vacuum = state.phase === "loot_vacuum";
+  const remaining: PickupState[] = [];
+  for (const pk of state.pickups) {
+    // Nearest player
+    let best = state.players[0]; let bestD = Number.POSITIVE_INFINITY;
+    for (const p of state.players) { const d = Math.hypot(p.x - pk.x, p.y - pk.y); if (d < bestD) { bestD = d; best = p; } }
+    if (!best) { remaining.push(pk); continue; }
+    if (vacuum || bestD < MAGNET_RADIUS) {
+      const speed = vacuum ? 1100 : 640;
+      const dx = best.x - pk.x, dy = best.y - pk.y; const len = Math.hypot(dx, dy) || 1;
+      pk.x += (dx / len) * speed * FIXED_DT; pk.y += (dy / len) * speed * FIXED_DT;
+    }
+    const dNow = Math.hypot(best.x - pk.x, best.y - pk.y);
+    if (dNow <= COLLECT_RADIUS) {
+      collectPickup(state, pk, best.id, events);
+    } else remaining.push(pk);
+  }
+  state.pickups = remaining;
+  if (vacuum && state.pickups.length === 0) state.phase = "combat";
+}
+
+function collectPickup(state: WorldState, pk: PickupState, playerId: number, events: SimEvent[]): void {
+  const player = state.players[playerId];
+  switch (pk.kind) {
+    case "gem": {
+      state.shared.gems += pk.value; state.shared.totalGemsCollected += pk.value;
+      state.shared.score += 10 * state.shared.multiplierTier;
+      events.push({ type: "GEM_COLLECTED", value: pk.value });
+      addMultiplierProgress(state, MULTIPLIER_GEM_PROGRESS * pk.value, events);
+      if (player) {
+        const newTier = baseTierForGems(state.shared.totalGemsCollected);
+        if (newTier > player.baseWeaponTier) { player.baseWeaponTier = newTier; events.push({ type: "BASE_TIER_UP", playerId: player.id, tier: newTier }); }
+      }
+      break;
+    }
+    case "key": state.shared.keys += pk.value; events.push({ type: "KEY_COLLECTED", keys: state.shared.keys }); break;
+    case "nuke": if (player) { player.nukes += pk.value; events.push({ type: "NUKE_PICKED", playerId: player.id }); } break;
+    case "weapon": {
+      if (player && pk.weaponId) {
+        player.tempWeaponId = pk.weaponId;
+        // Battery set by firing module on next shot from the weapon table; store max here via economy import cycle avoidance:
+        player.tempWeaponBattery = 100;
+        events.push({ type: "TEMP_WEAPON_PICKED", playerId: player.id, weaponId: pk.weaponId });
+      }
+      break;
+    }
+  }
+}

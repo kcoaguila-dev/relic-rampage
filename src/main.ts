@@ -1,6 +1,7 @@
 import { createWorld, hashWorld, stepWorld } from "./sim/step.js";
 import { toSnapshot } from "./sim/snapshot.js";
-import { spawnSwarmer } from "./sim/combat.js";
+import { grantTempWeapon, spawnSwarmer } from "./sim/combat.js";
+import { triggerLootVacuum } from "./sim/economy.js";
 import { FIXED_DT, type SimEvent, type WorldState } from "./sim/types.js";
 import { Renderer } from "./render/renderer.js";
 import { InputManager } from "./input/inputManager.js";
@@ -17,6 +18,8 @@ interface GameDebug {
   getState: () => WorldState; step: (n?: number) => SimEvent[]; pause: () => void; resume: () => void;
   dumpSnapshot: () => ReturnType<typeof toSnapshot>; hash: () => string;
   spawnEnemy: (kind: string, x: number, y: number) => void;
+  grantWeapon: (weaponId: string) => boolean;
+  triggerVacuum: () => void;
 }
 declare global { interface Window { __GAME_DEBUG__?: GameDebug } }
 
@@ -31,6 +34,8 @@ async function boot(): Promise<void> {
     pause: () => { paused = true; }, resume: () => { paused = false; },
     dumpSnapshot: () => toSnapshot(state), hash: () => hashWorld(state),
     spawnEnemy: (_kind, x, y) => { spawnSwarmer(state, x, y); },
+    grantWeapon: (weaponId) => grantTempWeapon(state, 0, weaponId, []),
+    triggerVacuum: () => { triggerLootVacuum(state); },
   };
   let acc = 0, last = performance.now(), fps = 0, frames = 0, fpsTimer = 0;
   const loop = (now: number): void => {

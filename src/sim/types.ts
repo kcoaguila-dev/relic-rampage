@@ -35,10 +35,11 @@ export interface EnemyState {
 }
 export interface ProjectileState {
   id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
+  pierce: boolean; hitEnemyIds: number[];
 }
-export interface PickupState { id: number; kind: "gem" | "key"; x: number; y: number; value: number; }
+export interface PickupState { id: number; kind: "gem" | "key" | "weapon" | "nuke"; x: number; y: number; value: number; weaponId: string | null; }
 
-export interface SharedEconomy { gems: number; keys: number; score: number; multiplierTier: number; multiplierProgress: number; }
+export interface SharedEconomy { gems: number; keys: number; score: number; multiplierTier: number; multiplierProgress: number; totalGemsCollected: number; totalKills: number; }
 
 export interface WorldState {
   tick: number; seed: number; rngState: RngState;
@@ -60,7 +61,12 @@ export type SimEvent =
   | { type: "GEM_COLLECTED"; value: number }
   | { type: "MULTIPLIER_UP"; tier: number }
   | { type: "MULTIPLIER_DOWN"; tier: number }
-  | { type: "ARENA_CLEARED"; arenaIndex: number };
+  | { type: "ARENA_CLEARED"; arenaIndex: number }
+  | { type: "TEMP_WEAPON_PICKED"; playerId: number; weaponId: string }
+  | { type: "TEMP_WEAPON_EXPIRED"; playerId: number; weaponId: string }
+  | { type: "BASE_TIER_UP"; playerId: number; tier: number }
+  | { type: "KEY_COLLECTED"; keys: number }
+  | { type: "NUKE_PICKED"; playerId: number };
 
 export interface RunSnapshot {
   schemaVersion: 1;
