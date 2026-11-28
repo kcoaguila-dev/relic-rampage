@@ -1,6 +1,6 @@
 import type { WorldState } from "../sim/types.js";
 import { FATES } from "../data/fates.js";
-import { fateIconImg } from "../render/sprites.js";
+import { fateIconImg, spriteImg } from "../render/sprites.js";
 import { TEMP_WEAPONS } from "../data/weapons.js";
 
 /** 10-cell bar for any fraction — clamped, because String.repeat throws on a
@@ -22,7 +22,7 @@ export function renderHud(el: HTMLElement, state: WorldState, fps: number): void
   const pips = dashPips(p.dashCharges);
   const multBar = bar10(state.shared.multiplierProgress);
   const weapon = p.tempWeaponId ? `${p.tempWeaponId} [${bar10(p.tempWeaponBattery / ((TEMP_WEAPONS[p.tempWeaponId]?.batteryMax ?? 100) * (p.fates.includes("greed") ? 1.4 : 1)))}]` : `rifle T${p.baseWeaponTier}`;
-  el.innerHTML = `<b>RELIC RAMPAGE</b><br/>` +
+  el.innerHTML = `<span style="display:flex;align-items:center;gap:9px">${spriteImg("player", 36)}<span style="line-height:1.15"><b style="font-size:17px">💎 RELIC RAMPAGE</b><br/><span style="font-size:10px;opacity:.75;letter-spacing:.14em">✦ CHIBI RELIC HUNT ✦</span></span></span>` +
     `HP ${Math.max(0, Math.ceil(p.hp))} · Dash ${pips} · Nukes ${p.nukes} (Q) · Weapon ${weapon}<br/>` +
     (state.players.length > 1 ? state.players.map((pl) => `<span>P${pl.id + 1} ${pl.downed ? "💀 DOWNED" : `HP ${Math.max(0, Math.ceil(pl.hp))}`} · dash ${dashPips(pl.dashCharges)} · nukes ${pl.nukes}${pl.fates.length ? ` · ${pl.fates.join("/")}` : ""}</span>`).join("<br/>") + "<br/>" : "") +
     `Score ${state.shared.score} · Gems ${state.shared.gems} · Keys ${state.shared.keys} · <span style="color:#ffd60a">x${state.shared.multiplierTier} ${multBar}</span><br/>` +

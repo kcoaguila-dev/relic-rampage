@@ -74,6 +74,14 @@ async function boot(): Promise<void> {
   muteInput?.addEventListener("change", applySettings);
   applySettings();
   window.addEventListener("keydown", (e) => { if (e.key === "F3") { e.preventDefault(); renderer.debugOverlay = !renderer.debugOverlay; } });
+  // Pause overlay (Esc / P): freezes the loop and shows the chibi pause card.
+  const pauseEl = document.getElementById("pause");
+  const setPaused = (v: boolean): void => { paused = v; if (pauseEl) pauseEl.style.display = v ? "flex" : "none"; };
+  window.addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key === "Escape" || e.code === "KeyP") { e.preventDefault(); setPaused(!paused); }
+  });
+  document.getElementById("btn-resume")?.addEventListener("click", () => setPaused(false));
   // Save bar wiring
   const btnContinue = document.getElementById("btn-continue") as HTMLButtonElement | null;
   const btnExport = document.getElementById("btn-export") as HTMLButtonElement | null;
@@ -157,7 +165,7 @@ async function boot(): Promise<void> {
   window.__GAME_DEBUG__ = {
     getState: () => state,
     step: (n = 1) => { const all: SimEvent[] = []; for (let i = 0; i < n; i++) all.push(...stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)))); return all; },
-    pause: () => { paused = true; }, resume: () => { paused = false; },
+    pause: () => { setPaused(true); }, resume: () => { setPaused(false); },
     dumpSnapshot: () => toSnapshot(state), hash: () => hashWorld(state),
     spawnEnemy: (kind, x, y) => { spawnEnemy(state, kind || "swarmer", x, y); },
     grantWeapon: (weaponId) => grantTempWeapon(state, 0, weaponId, []),
@@ -224,6 +232,6 @@ void boot().catch((err: unknown) => {
   // Boot diagnostics: surface the failure on the page itself (visible in screenshots / QA).
   const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   const hudEl = document.getElementById("hud");
-  if (hudEl) hudEl.innerHTML = `<b>RELIC RAMPAGE</b> — BOOT FAILED<br/>${msg}<br/>If this mentions WebGL, this browser/profile has WebGL disabled.`;
+  if (hudEl) hudEl.innerHTML = `<b>💎 RELIC RAMPAGE</b> — BOOT FAILED<br/>${msg}<br/>If this mentions WebGL, this browser/profile has WebGL disabled.`;
   (window as unknown as { __BOOT_ERROR__?: string }).__BOOT_ERROR__ = msg;
 });

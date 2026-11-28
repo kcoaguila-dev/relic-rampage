@@ -64,6 +64,11 @@ export function fateIconImg(fate: FateId, size = 20): string {
   return `<img src="${spriteSource(FATE_SPRITE_PATHS[fate])}" alt="" width="${size}" height="${size}" style="image-rendering:pixelated;vertical-align:-4px" onerror="this.style.display='none'"/>`;
 }
 
+/** HTML <img> for any sprite (title lockup, pause card, modal headers). */
+export function spriteImg(key: SpriteKey, size = 48): string {
+  return `<img src="${spriteSource(SPRITE_PATHS[key])}" alt="" width="${size}" height="${size}" style="image-rendering:pixelated" onerror="this.style.display='none'"/>`;
+}
+
 /** Boss sprite cycles with the act: Act 1 Warden, 2 Matriarch, 3 Overlord,
  *  Endless (4+) repeats the cycle. actIndex is 1-based in the sim. */
 export function bossKeyForAct(actIndex: number): SpriteKey {
