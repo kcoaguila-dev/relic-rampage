@@ -6,6 +6,8 @@ import { chooseFate, choosePortal, loadArena } from "./sim/progression.js";
 import { grantFate } from "./sim/fates.js";
 import { Rng } from "./sim/rng.js";
 import { renderModal } from "./ui/modals.js";
+import { restoreFromSnapshot } from "./sim/progression.js";
+import { clearCheckpoint, exportCheckpoint, importCheckpointFile, loadCheckpoint, saveCheckpoint } from "./ui/saveGame.js";
 import type { FateId } from "./sim/types.js";
 import { FIXED_DT, type SimEvent, type WorldState } from "./sim/types.js";
 import { Renderer } from "./render/renderer.js";
@@ -14,7 +16,8 @@ import { Synth } from "./audio/synth.js";
 import { renderHud } from "./ui/hud.js";
 
 const seed = 1337;
-let state: WorldState = createWorld(seed, 1);
+const playerCount = Math.min(4, Math.max(1, Number(new URLSearchParams(window.location.search).get("players") ?? "1") || 1));
+let state: WorldState = createWorld(seed, playerCount);
 let paused = false;
 const input = new InputManager();
 const synth = new Synth();
@@ -29,6 +32,8 @@ interface GameDebug {
   chooseFate: (fate: string) => boolean;
   grantFate: (fate: string) => boolean;
   loadArena: (act: number, arena: number) => void;
+  restoreCheckpoint: () => boolean;
+  playerCount: number;
 }
 declare global { interface Window { __GAME_DEBUG__?: GameDebug } }
 
@@ -37,6 +42,18 @@ async function boot(): Promise<void> {
   const hud = document.getElementById("hud");
   const modal = document.getElementById("modal");
   let lastModalPhase = "";
+  // Save bar wiring
+  const btnContinue = document.getElementById("btn-continue") as HTMLButtonElement | null;
+  const btnExport = document.getElementById("btn-export") as HTMLButtonElement | null;
+  const fileImport = document.getElementById("file-import") as HTMLInputElement | null;
+  const existing = loadCheckpoint();
+  if (btnContinue && existing) { btnContinue.style.display = "block"; btnContinue.textContent = `▶ Continue Act ${existing.actIndex} checkpoint`; }
+  btnContinue?.addEventListener("click", () => { if (window.__GAME_DEBUG__?.restoreCheckpoint()) btnContinue.style.display = "none"; });
+  btnExport?.addEventListener("click", () => { const snap = state.lastSnapshot ?? loadCheckpoint(); if (snap) exportCheckpoint(snap); });
+  fileImport?.addEventListener("change", () => {
+    const file = fileImport.files?.[0]; if (!file) return;
+    void importCheckpointFile(file).then((snap) => { saveCheckpoint(snap); state = restoreFromSnapshot(snap); }).catch(() => { window.alert("That save file is invalid or tampered — it was rejected."); });
+  });
   const renderer = new Renderer(); await renderer.init(parent);
   input.attach();
   window.__GAME_DEBUG__ = {
@@ -51,6 +68,8 @@ async function boot(): Promise<void> {
     chooseFate: (fate) => { const rng = Rng.fromState(state.rngState); const ok = chooseFate(state, 0, fate as FateId, rng, []); state.rngState = rng.state; return ok; },
     grantFate: (fate) => grantFate(state, 0, fate as FateId, []),
     loadArena: (act, arena) => { state.actIndex = act; state.arenaIndex = arena; state.enemies = []; state.phase = "combat"; const rng = Rng.fromState(state.rngState); loadArena(state, rng, []); state.rngState = rng.state; },
+    restoreCheckpoint: () => { const snap = loadCheckpoint(); if (!snap) return false; state = restoreFromSnapshot(snap); return true; },
+    playerCount,
   };
   let acc = 0, last = performance.now(), fps = 0, frames = 0, fpsTimer = 0;
   const loop = (now: number): void => {
@@ -63,6 +82,7 @@ async function boot(): Promise<void> {
         renderer.handleEvents(events, now);
         // Rifle fire SFX is event-adjacent: poll fire state via projectile spawn is internal; use a light tick sound only on hits/kills/dash.
         synth.handle(events, state.shared.multiplierTier);
+        if (events.some((e) => e.type === "CHECKPOINT_SAVED") && state.lastSnapshot) saveCheckpoint(state.lastSnapshot);
         acc -= FIXED_DT;
         if (renderer.camera.isHitstopped(now)) { acc = 0; break; }
       }

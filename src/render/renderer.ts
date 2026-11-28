@@ -26,7 +26,8 @@ export class Renderer {
     this.offsetY = (window.innerHeight - ARENA_HEIGHT * this.scale) / 2;
   }
   screenToWorld(sx: number, sy: number): [number, number] {
-    return [(sx - this.offsetX - this.camera.offsetX * this.scale) / this.scale, (sy - this.offsetY - this.camera.offsetY * this.scale) / this.scale];
+    const s = this.viewScale || this.scale;
+    return [(sx - (this.viewX || this.offsetX) - this.camera.offsetX * s) / s, (sy - (this.viewY || this.offsetY) - this.camera.offsetY * s) / s];
   }
   handleEvents(events: readonly SimEvent[], now: number): void {
     for (const e of events) {
@@ -36,11 +37,32 @@ export class Renderer {
       if (e.type === "NUKE_TRIGGERED") { this.camera.addTrauma(1); this.camera.hitstop(45, now); }
     }
   }
+  private viewScale = 0; private viewX = 0; private viewY = 0;
   render(state: WorldState, dtSeconds: number): void {
     this.camera.update(dtSeconds);
-    this.world.scale.set(this.scale);
-    this.world.x = this.offsetX + this.camera.offsetX * this.scale;
-    this.world.y = this.offsetY + this.camera.offsetY * this.scale;
+    // Dynamic bounding-box camera for co-op: fit all players (+padding), clamped to the arena view.
+    let targetScale = this.scale, targetX = this.offsetX, targetY = this.offsetY;
+    if (state.players.length > 1) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of state.players) { minX = Math.min(minX, p.x); minY = Math.min(minY, p.y); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); }
+      const bw = Math.max(320, maxX - minX + 520), bh = Math.max(240, maxY - minY + 400);
+      targetScale = Math.min(this.scale, Math.min(window.innerWidth / bw, window.innerHeight / bh) * this.scale / Math.min(window.innerWidth / ARENA_WIDTH, window.innerHeight / ARENA_HEIGHT) * Math.min(window.innerWidth / ARENA_WIDTH, window.innerHeight / ARENA_HEIGHT));
+      targetScale = Math.min(this.scale, Math.max(this.scale * 0.55, Math.min(window.innerWidth / bw, window.innerHeight / bh)));
+      const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+      targetX = window.innerWidth / 2 - cx * targetScale;
+      targetY = window.innerHeight / 2 - cy * targetScale;
+      targetX = Math.min(Math.max(targetX, window.innerWidth - ARENA_WIDTH * targetScale), 0 + Math.max(0, (window.innerWidth - ARENA_WIDTH * targetScale) / 2));
+      targetY = Math.min(Math.max(targetY, window.innerHeight - ARENA_HEIGHT * targetScale), Math.max(0, (window.innerHeight - ARENA_HEIGHT * targetScale) / 2));
+      if (targetScale >= this.scale - 0.001) { targetScale = this.scale; targetX = this.offsetX; targetY = this.offsetY; }
+    }
+    if (this.viewScale === 0) { this.viewScale = targetScale; this.viewX = targetX; this.viewY = targetY; }
+    const lerp = Math.min(1, dtSeconds * 5);
+    this.viewScale += (targetScale - this.viewScale) * lerp;
+    this.viewX += (targetX - this.viewX) * lerp;
+    this.viewY += (targetY - this.viewY) * lerp;
+    this.world.scale.set(this.viewScale);
+    this.world.x = this.viewX + this.camera.offsetX * this.viewScale;
+    this.world.y = this.viewY + this.camera.offsetY * this.viewScale;
     const g = this.gfx; g.clear();
     g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(PALETTE.floor);
     g.setStrokeStyle({ width: 1, color: PALETTE.grid });
@@ -79,10 +101,18 @@ export class Renderer {
       g.circle(pr.x, pr.y, 5).fill(PALETTE.player);
       g.circle(pr.x, pr.y, 2).fill(PALETTE.playerCore);
     }
+    const playerColors = [PALETTE.player, PALETTE.gem, PALETTE.multiplier, PALETTE.key];
     for (const p of state.players) {
-      g.circle(p.x, p.y, 20).fill(PALETTE.player);
+      const color = playerColors[p.id % playerColors.length] ?? PALETTE.player;
+      if (p.downed) {
+        g.circle(p.x, p.y, 20).fill({ color: 0x666666, alpha: 0.7 });
+        g.arc(p.x, p.y, 30, -Math.PI / 2, -Math.PI / 2 + (p.reviveProgressTicks / 180) * Math.PI * 2).stroke({ width: 4, color });
+        continue;
+      }
+      g.circle(p.x, p.y, 20).fill(color);
       g.circle(p.x, p.y, 8).fill(PALETTE.playerCore);
-      g.moveTo(p.x, p.y); g.lineTo(p.x + p.aimX * 34, p.y + p.aimY * 34).stroke({ width: 3, color: PALETTE.player });
+      g.moveTo(p.x, p.y); g.lineTo(p.x + p.aimX * 34, p.y + p.aimY * 34).stroke({ width: 3, color });
+      if (p.hp < p.maxHp) g.rect(p.x - 20, p.y - 32, 40 * Math.max(0, p.hp / p.maxHp), 4).fill(color);
     }
   }
 }

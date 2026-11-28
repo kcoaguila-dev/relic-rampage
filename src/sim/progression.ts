@@ -1,10 +1,12 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, type FateId, type SimEvent, type WorldState } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, type FateId, type RunSnapshot, type SimEvent, type WorldState } from "./types.js";
 import { buildWavePlan } from "./waveDirector.js";
 import { loadArenaObstacles } from "../data/arenas.js";
 import { spawnEnemy } from "./combat.js";
 import { dropPickup } from "./economy.js";
 import { generateFateOffers, grantFate } from "./fates.js";
-import type { Rng } from "./rng.js";
+import { checkpointSnapshot } from "./snapshot.js";
+import { createWorld } from "./step.js";
+import { Rng } from "./rng.js";
 
 export const ARENAS_PER_ACT = 6; // 0..4 normal + 5 boss
 export const BOSS_ARENA_INDEX = 5;
@@ -14,6 +16,7 @@ export function layoutIndexFor(actIndex: number, arenaIndex: number): number {
 }
 
 export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void {
+  state.enemies = []; state.projectiles = []; state.pickups = [];
   state.arenaTimeTicks = 0;
   state.flowTick = -999;
   state.arenaClearedPending = false;
@@ -50,7 +53,35 @@ export function completeAct(state: WorldState, rng: Rng, events: SimEvent[]): vo
   state.actIndex++; // 4+ = Endless Overdrive: acts keep cycling with scaling budgets
   state.arenaIndex = 0;
   state.phase = "combat";
+  // Checkpoint first (RNG state pre-plan-build), then build the next act from that same RNG.
+  state.lastSnapshot = checkpointSnapshot(state, state.actIndex, rng.state);
+  events.push({ type: "CHECKPOINT_SAVED", actIndex: state.actIndex });
   loadArena(state, rng, events);
+}
+
+/** Rebuild a world from a validated snapshot. Deterministic: replays loadArena with the snapshot RNG,
+ *  so wave plan, layout and every subsequent tick match the world that was checkpointed. */
+export function restoreFromSnapshot(snap: RunSnapshot): WorldState {
+  const state = createWorld(snap.seed, Math.max(1, snap.players.length));
+  state.actIndex = snap.actIndex;
+  state.arenaIndex = snap.arenaIndex;
+  state.shared = { ...snap.sharedEconomy };
+  state.lastCheckpointAct = Math.max(0, snap.actIndex - 1);
+  state.lastSnapshot = snap;
+  for (const sp of snap.players) {
+    const p = state.players[sp.id]; if (!p) continue;
+    p.baseWeaponTier = sp.baseWeaponTier; p.fates = [...sp.fates]; p.nukes = sp.nukes; p.shields = sp.shields;
+    p.hp = p.maxHp;
+  }
+  const rng = new Rng(0); rng.state = [...snap.rngState];
+  const events: SimEvent[] = [];
+  state.tick = Math.max(0, snap.tick - 1); // loadArena ran at tick-1 in the original world (nextSpawnTick derives from it)
+  loadArena(state, rng, events);
+  state.rngState = rng.state;
+  state.tick = snap.tick;
+  state.arenaTimeTicks = 1; // the checkpoint step had already incremented arena time when it completed
+  state.nextEntityId = snap.nextEntityId;
+  return state;
 }
 
 export type PortalChoice = "next" | "fate" | "vault";

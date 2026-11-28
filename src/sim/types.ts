@@ -27,6 +27,7 @@ export interface PlayerState {
   dashBufferTicks: number; dashTicks: number; dashDirX: number; dashDirY: number;
   fireCooldownTicks: number;
   lastDashTick: number; hitCounter: number; droneCooldownTicks: number; droneFireTicks: number;
+  downed: boolean; reviveProgressTicks: number;
   baseWeaponTier: number; fates: FateId[]; nukes: number; shields: number;
   tempWeaponId: string | null; tempWeaponBattery: number;
 }
@@ -61,6 +62,7 @@ export interface WorldState {
   fateOffers: FateId[];
   gameOver: boolean;
   lastCheckpointAct: number;
+  lastSnapshot: RunSnapshot | null;
 }
 
 export type SimEvent =
@@ -82,12 +84,17 @@ export type SimEvent =
   | { type: "ACT_COMPLETED"; actIndex: number }
   | { type: "FATE_CHOSEN"; playerId: number; fate: FateId }
   | { type: "PORTAL_OPEN"; arenaIndex: number }
+  | { type: "PLAYER_DOWNED"; playerId: number }
+  | { type: "PLAYER_REVIVED"; playerId: number }
+  | { type: "CHECKPOINT_SAVED"; actIndex: number }
   | { type: "VAULT_ENTERED" }
   | { type: "PLAYER_DIED"; playerId: number };
 
 export interface RunSnapshot {
   schemaVersion: 1;
   seed: number;
+  tick: number; // tick the checkpointed act starts at — required for byte-identical replay (Phase 5 gate)
+  nextEntityId: number; // entity id counter at the checkpoint — future spawns must reuse the same ids
   rngState: RngState;
   actIndex: number; arenaIndex: number;
   sharedEconomy: SharedEconomy;

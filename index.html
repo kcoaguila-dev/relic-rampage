@@ -17,6 +17,11 @@
 <div id="modal" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(5,8,14,.72);z-index:10">
 <style>#modal .card{background:#13161f;border:1px solid #2b3245;border-radius:12px;padding:24px;max-width:520px;display:flex;flex-direction:column;gap:10px}#modal button{background:#1d2230;color:#e6edf3;border:1px solid #4a5568;border-radius:8px;padding:10px 14px;text-align:left;cursor:pointer;font-size:14px}#modal button:hover{border-color:#00e5ff}</style>
 </div>
+<div id="savebar" style="position:fixed;right:12px;bottom:12px;display:flex;gap:6px;z-index:9">
+<button id="btn-continue" style="display:none">▶ Continue checkpoint</button>
+<button id="btn-export">Export save</button>
+<label style="background:#1d2230;border:1px solid #4a5568;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px">Import save<input id="file-import" type="file" accept="application/json" style="display:none"/></label>
+</div>
 <div id="hud"><b>RELIC RAMPAGE</b> — Phase 0 greybox<br/><span id="debug-stats">tick 0 · fps 0</span><br/>loading…</div>
 <script type="module" src="/src/main.ts"></script>
 </body>

@@ -2,6 +2,8 @@ import { z } from "zod";
 export const RunSnapshotSchema = z.object({
   schemaVersion: z.literal(1),
   seed: z.number().int(),
+  tick: z.number().int().min(0),
+  nextEntityId: z.number().int().min(0),
   rngState: z.tuple([z.number(), z.number(), z.number(), z.number()]),
   actIndex: z.number().int().min(1),
   arenaIndex: z.number().int().min(0),

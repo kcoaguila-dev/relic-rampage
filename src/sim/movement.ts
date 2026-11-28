@@ -10,6 +10,7 @@ export const DASH_RECHARGE_TICKS = 132; // 2.2s per charge
 export const MAX_DASH_CHARGES = 2;
 
 export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: SimEvent[], obstacles: readonly { x: number; y: number; w: number; h: number }[] = [], tick = 0): void {
+  if (p.downed) { p.vx = 0; p.vy = 0; return; }
   // Aim
   const aimLen = Math.hypot(inp.aimX, inp.aimY);
   if (aimLen > 0.0001) { p.aimX = inp.aimX / aimLen; p.aimY = inp.aimY / aimLen; }

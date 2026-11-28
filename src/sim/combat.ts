@@ -65,7 +65,7 @@ export function spawnProjectile(state: WorldState, owner: PlayerState, stats: We
 export function stepFiring(state: WorldState, input: InputFrame, rng: Rng, events: SimEvent[]): void {
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = input.players[i];
-    if (!p || !inp) continue;
+    if (!p || !inp || p.downed) continue;
     if (p.fireCooldownTicks > 0) p.fireCooldownTicks--;
     if (p.tempWeaponId && p.tempWeaponBattery > 0) {
       p.tempWeaponBattery = Math.max(0, p.tempWeaponBattery - 0.35 / 60);
@@ -171,6 +171,7 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
     if (!pr.friendly) {
       // Enemy projectile vs players (dash i-frames negate)
       for (const p of state.players) {
+        if (p.downed) continue;
         if (Math.hypot(p.x - pr.x, p.y - pr.y) <= 20 + 6) {
           pr.lifeTicks = 0;
           if (p.iframeTicks <= 0) {
@@ -235,7 +236,9 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
 // ---------------- enemies ----------------
 function nearestPlayer(state: WorldState, e: EnemyState): PlayerState | undefined {
   let best: PlayerState | undefined; let bestD = Number.POSITIVE_INFINITY;
-  for (const p of state.players) { const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < bestD) { bestD = d; best = p; } }
+  const alive = state.players.filter((p) => !p.downed);
+  const pool = alive.length > 0 ? alive : state.players;
+  for (const p of pool) { const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < bestD) { bestD = d; best = p; } }
   return best;
 }
 
@@ -282,6 +285,7 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
       const [brx, bry] = resolveObstacleCollision(e.x, e.y, e.radius, state.obstacles); e.x = brx; e.y = bry;
       clampEnemyToArena(e);
       for (const p of state.players) {
+        if (p.downed) continue;
         const d = Math.hypot(p.x - e.x, p.y - e.y);
         if (d <= e.radius + 20 && e.attackCooldownTicks === 0) {
           e.attackCooldownTicks = 40;
@@ -339,6 +343,7 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
     clampEnemyToArena(e);
 
     for (const p of state.players) {
+      if (p.downed) continue;
       const d = Math.hypot(p.x - e.x, p.y - e.y);
       if (e.contactDamage > 0 && d <= e.radius + 20 && e.attackCooldownTicks === 0) {
         e.attackCooldownTicks = 30;

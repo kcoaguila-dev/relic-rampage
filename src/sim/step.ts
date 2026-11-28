@@ -24,6 +24,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     dashCharges: 2, dashCooldownTicks: 0, iframeTicks: 0,
     dashBufferTicks: 0, dashTicks: 0, dashDirX: 1, dashDirY: 0, fireCooldownTicks: 0,
     lastDashTick: -9999, hitCounter: 0, droneCooldownTicks: 0, droneFireTicks: 0,
+    downed: false, reviveProgressTicks: 0,
     baseWeaponTier: 1, fates: [], nukes: 1, shields: 0,
     tempWeaponId: null, tempWeaponBattery: 0,
   }));
@@ -35,7 +36,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     flowDistances: [], flowTick: -999,
     obstacles: loadArenaObstacles(0),
     wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
-    arenaKind: "normal", fateOffers: [], gameOver: false, lastCheckpointAct: 0,
+    arenaKind: "normal", fateOffers: [], gameOver: false, lastCheckpointAct: 0, lastSnapshot: null,
   };
   state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
   state.flowDistances = computeFlowField(players.map((p) => worldToTile(p.x, p.y)), state.obstacles);
@@ -51,7 +52,8 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
 
   // Flow field at 10 Hz
   if (state.tick - state.flowTick >= 6) {
-    state.flowDistances = computeFlowField(state.players.map((p) => worldToTile(p.x, p.y)), state.obstacles);
+    const alive = state.players.filter((p) => !p.downed);
+    state.flowDistances = computeFlowField((alive.length > 0 ? alive : state.players).map((p) => worldToTile(p.x, p.y)), state.obstacles);
     state.flowTick = state.tick;
   }
 
@@ -90,8 +92,20 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   }
   stepEconomy(state, events);
   stepProgression(state, rng, events);
-  // Game over when the whole squad is down (revive rings arrive with co-op in Phase 5)
-  if (!state.gameOver && state.players.length > 0 && state.players.every((p) => p.hp <= 0)) {
+  // Downed & revive rings (co-op): a downed player is revived by a teammate standing close for 3s.
+  for (const p of state.players) {
+    if (p.hp <= 0 && !p.downed) { p.downed = true; p.reviveProgressTicks = 0; events.push({ type: "PLAYER_DOWNED", playerId: p.id }); }
+  }
+  for (const p of state.players) {
+    if (!p.downed) continue;
+    const helper = state.players.some((o) => o.id !== p.id && !o.downed && Math.hypot(o.x - p.x, o.y - p.y) <= 90);
+    if (helper) {
+      p.reviveProgressTicks++;
+      if (p.reviveProgressTicks >= 180) { p.downed = false; p.hp = 50; p.reviveProgressTicks = 0; p.iframeTicks = 60; events.push({ type: "PLAYER_REVIVED", playerId: p.id }); }
+    } else if (p.reviveProgressTicks > 0) p.reviveProgressTicks = Math.max(0, p.reviveProgressTicks - 2);
+  }
+  // Game over only when the whole squad is down
+  if (!state.gameOver && state.players.length > 0 && state.players.every((p) => p.downed)) {
     state.gameOver = true;
     for (const p of state.players) events.push({ type: "PLAYER_DIED", playerId: p.id });
   }

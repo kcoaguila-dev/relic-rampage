@@ -16,6 +16,8 @@ export function assertWorldInvariants(state: WorldState): void {
     if (p.dashCooldownTicks < 0 || p.iframeTicks < 0) fail(`player ${p.id} negative timer`);
     if (p.tempWeaponBattery < 0) fail(`player ${p.id} negative battery`);
     if (p.dashBufferTicks < 0 || p.dashTicks < 0 || p.fireCooldownTicks < 0) fail(`player ${p.id} negative dash/fire timer`);
+    if (p.downed && p.hp !== 0) fail(`player ${p.id} downed but hp > 0`);
+    if (p.reviveProgressTicks < 0 || p.reviveProgressTicks > 180) fail(`player ${p.id} revive progress out of range`);
   }
   for (const e of state.enemies) { checkEntity(`enemy ${e.id}`, e.x, e.y); if (e.hp < 0) fail(`enemy ${e.id} negative hp`); if (e.shieldHp < 0) fail(`enemy ${e.id} negative shield`); if (!Number.isFinite(e.speed) || !Number.isFinite(e.radius)) fail(`enemy ${e.id} non-finite stats`); }
   for (const o of state.obstacles) { if (o.destructible && (o.hp <= 0 || o.hp > o.maxHp)) fail("destructible cover hp out of range"); }

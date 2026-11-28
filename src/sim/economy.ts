@@ -49,7 +49,8 @@ export function stepEconomy(state: WorldState, events: SimEvent[]): void {
   for (const pk of state.pickups) {
     // Nearest player
     let best = state.players[0]; let bestD = Number.POSITIVE_INFINITY;
-    for (const p of state.players) { const d = Math.hypot(p.x - pk.x, p.y - pk.y); if (d < bestD) { bestD = d; best = p; } }
+    const alive = state.players.filter((pl) => !pl.downed);
+    for (const p of (alive.length > 0 ? alive : state.players)) { const d = Math.hypot(p.x - pk.x, p.y - pk.y); if (d < bestD) { bestD = d; best = p; } }
     if (!best) { remaining.push(pk); continue; }
     const magnetRadius = best.fates.includes("greed") ? MAGNET_RADIUS * 2 : MAGNET_RADIUS;
     if (vacuum || bestD < magnetRadius) {

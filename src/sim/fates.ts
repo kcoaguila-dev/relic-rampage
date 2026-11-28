@@ -25,7 +25,7 @@ export function generateFateOffers(state: WorldState, rng: Rng, playerId: number
 /** Fate of Vanguard: drone blocks one enemy projectile per 4s and fires a dart every 0.75s at the nearest enemy in range. */
 export function stepVanguard(state: WorldState, _events: SimEvent[]): void {
   for (const p of state.players) {
-    if (!p.fates.includes("vanguard")) continue;
+    if (p.downed || !p.fates.includes("vanguard")) continue;
     if (p.droneCooldownTicks > 0) p.droneCooldownTicks--;
     if (p.droneFireTicks > 0) p.droneFireTicks--;
     // Block

@@ -7,7 +7,7 @@ export interface ModalActions { choosePortal: (choice: "next" | "fate" | "vault"
 export function renderModal(el: HTMLElement, state: WorldState, actions: ModalActions): string {
   if (state.gameOver) {
     el.style.display = "flex";
-    el.innerHTML = `<div class="card"><h2>RUN OVER</h2><p>Score ${state.shared.score} · Kills ${state.shared.totalKills} · Reached Act ${state.actIndex}, Arena ${state.arenaIndex + 1}</p><p>Refresh to start a new run. Act checkpoints arrive in Phase 5.</p></div>`;
+    el.innerHTML = `<div class="card"><h2>RUN OVER</h2><p>Score ${state.shared.score} · Kills ${state.shared.totalKills} · Reached Act ${state.actIndex}, Arena ${state.arenaIndex + 1}</p><p>Refresh to start a new run — or use Continue to resume from your last Act checkpoint.</p></div>`;
     return "gameover";
   }
   if (state.phase === "portal_choice") {

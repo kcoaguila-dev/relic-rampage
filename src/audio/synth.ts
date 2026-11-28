@@ -49,6 +49,9 @@ export class Synth {
         case "FATE_CHOSEN": this.blip(988, 0.3, "sine", 0.7); this.blip(1319, 0.4, "sine", 0.6); break;
         case "PORTAL_OPEN": this.blip(440, 0.3, "sine", 0.5, 880); break;
         case "PLAYER_DIED": this.blip(220, 1, "sawtooth", 0.9, 30); break;
+        case "CHECKPOINT_SAVED": this.blip(1047, 0.2, "sine", 0.5); break;
+        case "PLAYER_DOWNED": this.blip(330, 0.4, "square", 0.6, 110); break;
+        case "PLAYER_REVIVED": this.blip(660, 0.25, "sine", 0.6, 990); break;
         default: break;
       }
     }
