@@ -115,6 +115,7 @@ async function boot(): Promise<void> {
       lastModalPhase = renderModal(modal, state, {
         choosePortal: (c) => { window.__GAME_DEBUG__?.choosePortal(c); lastModalPhase = ""; },
         chooseFate: (f) => { window.__GAME_DEBUG__?.chooseFate(f); lastModalPhase = ""; },
+        hasCheckpoint: state.lastSnapshot !== null || loadCheckpoint() !== null,
       });
     }
     requestAnimationFrame(loop);
