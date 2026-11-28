@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld } from "../src/sim/step.js";
-import { chooseFate, choosePortal, loadArena } from "../src/sim/progression.js";
+import { chooseFate, choosePortal, completeAct, continueEndless, endRun, loadArena } from "../src/sim/progression.js";
 import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame, type WorldState } from "../src/sim/types.js";
 
@@ -102,21 +102,47 @@ describe("boss & acts & endless", () => {
     expect(s.arenaIndex).toBe(0);
     expect(s.lastCheckpointAct).toBe(1);
   }, 20000);
-  it("finishing Act 3 rolls into Endless Overdrive (act 4+)", () => {
+  it("finishing Act 3 WINS the campaign: victory screen first, Endless only by choice", () => {
     const s = createWorld(66);
     const rng = new Rng(10);
     s.actIndex = 3; s.arenaIndex = 5; s.enemies = [];
     loadArena(s, rng, []);
     const p = s.players[0]; if (!p) throw new Error("player");
     p.nukes = 99; p.hp = 100;
-    for (let t = 0; t < 60 * 60 && s.actIndex === 3; t++) {
+    for (let t = 0; t < 60 * 60 && s.phase !== "victory"; t++) {
       const f = emptyInputFrame(s.tick, 1); const inp = f.players[0]; if (!inp) throw new Error("input");
       if (s.enemies.length > 0 && t % 15 === 0) inp.nuke = true;
       stepWorld(s, f);
     }
-    expect(s.actIndex).toBe(4);
+    // The win is a stop, not a roll-through: still Act 3, campaign flagged won.
+    expect(s.phase).toBe("victory");
+    expect(s.campaignWon).toBe(true);
+    expect(s.actIndex).toBe(3);
     expect(s.lastCheckpointAct).toBe(3);
+    expect(s.gameOver).toBe(false);
+    // Choice 1: Endless Overdrive — Act 4 starts, checkpoint points at it.
+    const rng2 = Rng.fromState(s.rngState);
+    expect(continueEndless(s, rng2, [])).toBe(true);
+    s.rngState = rng2.state;
+    expect(s.actIndex).toBe(4);
+    expect(s.phase).toBe("combat");
+    expect(s.lastSnapshot?.actIndex).toBe(4);
+    expect(s.lastSnapshot?.campaignWon).toBe(true);
   }, 20000);
+
+  it("ending the run at the victory screen closes it as a win, not a death", () => {
+    const s = createWorld(68);
+    s.actIndex = 3;
+    const rng = new Rng(11);
+    completeAct(s, rng, []);
+    expect(s.phase).toBe("victory");
+    expect(endRun(s)).toBe(true);
+    expect(s.gameOver).toBe(true);
+    expect(s.campaignWon).toBe(true);
+    // And the helpers refuse to fire outside the victory phase.
+    expect(endRun(s)).toBe(false);
+    expect(continueEndless(s, rng, [])).toBe(false);
+  });
 });
 
 describe("game over", () => {

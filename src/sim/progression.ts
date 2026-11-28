@@ -46,10 +46,26 @@ export function advanceArena(state: WorldState, rng: Rng, events: SimEvent[]): v
   loadArena(state, rng, events);
 }
 
+/** The campaign is Acts 1–3. Beating Act 3's boss WINS the run; Act 4+ is
+ *  Endless Overdrive, entered by choice from the victory screen. */
+export const FINAL_CAMPAIGN_ACT = 3;
+
 export function completeAct(state: WorldState, rng: Rng, events: SimEvent[]): void {
   const completed = state.actIndex;
   state.lastCheckpointAct = completed;
   events.push({ type: "ACT_COMPLETED", actIndex: completed });
+  if (completed === FINAL_CAMPAIGN_ACT && !state.campaignWon) {
+    // Campaign won — pause on the victory screen. No checkpoint yet: it is
+    // taken in continueEndless, pointing at Act 4's start exactly as an
+    // uninterrupted act transition would.
+    state.campaignWon = true;
+    state.phase = "victory";
+    return;
+  }
+  advanceToNextAct(state, rng, events);
+}
+
+function advanceToNextAct(state: WorldState, rng: Rng, events: SimEvent[]): void {
   state.actIndex++; // 4+ = Endless Overdrive: acts keep cycling with scaling budgets
   state.arenaIndex = 0;
   state.phase = "combat";
@@ -59,12 +75,27 @@ export function completeAct(state: WorldState, rng: Rng, events: SimEvent[]): vo
   loadArena(state, rng, events);
 }
 
+/** Victory screen choice: continue into Endless Overdrive (Act 4). */
+export function continueEndless(state: WorldState, rng: Rng, events: SimEvent[]): boolean {
+  if (state.phase !== "victory" || state.gameOver) return false;
+  advanceToNextAct(state, rng, events);
+  return true;
+}
+
+/** Victory screen choice: end the run here, as a win. */
+export function endRun(state: WorldState): boolean {
+  if (state.phase !== "victory" || state.gameOver) return false;
+  state.gameOver = true;
+  return true;
+}
+
 /** Rebuild a world from a validated snapshot. Deterministic: replays loadArena with the snapshot RNG,
  *  so wave plan, layout and every subsequent tick match the world that was checkpointed. */
 export function restoreFromSnapshot(snap: RunSnapshot): WorldState {
   const state = createWorld(snap.seed, Math.max(1, snap.players.length));
   state.actIndex = snap.actIndex;
   state.arenaIndex = snap.arenaIndex;
+  state.campaignWon = snap.campaignWon ?? false;
   state.shared = { ...snap.sharedEconomy };
   state.lastCheckpointAct = Math.max(0, snap.actIndex - 1);
   state.lastSnapshot = snap;

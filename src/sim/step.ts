@@ -39,7 +39,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     flowDistances: [], flowTick: -999,
     obstacles: loadArenaObstacles(0),
     wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
-    arenaKind: "normal", fateOffers: [], gameOver: false, lastCheckpointAct: 0, lastSnapshot: null,
+    arenaKind: "normal", fateOffers: [], gameOver: false, campaignWon: false, lastCheckpointAct: 0, lastSnapshot: null,
   };
   state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
   state.flowDistances = computeFlowField(players.map((p) => worldToTile(p.x, p.y)), state.obstacles);

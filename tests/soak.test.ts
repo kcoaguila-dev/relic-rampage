@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld, hashWorld } from "../src/sim/step.js";
 import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame } from "../src/sim/types.js";
-import { choosePortal, chooseFate, type PortalChoice } from "../src/sim/progression.js";
+import { choosePortal, chooseFate, continueEndless, type PortalChoice } from "../src/sim/progression.js";
 
 describe("soak", () => {
   it("36,000 ticks (10 simulated minutes) with zero invariant violations, all portal branches exercised", () => {
@@ -42,6 +42,11 @@ describe("soak", () => {
         }
       } else if (s.phase === "bonus_vault") {
         branchesVisited.add("bonus_vault");
+      } else if (s.phase === "victory") {
+        branchesVisited.add("victory");
+        const rng = Rng.fromState(s.rngState);
+        continueEndless(s, rng, []);
+        s.rngState = rng.state;
       }
     }
     const elapsed = Date.now() - start;

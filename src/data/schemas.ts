@@ -17,6 +17,7 @@ export const RunSnapshotSchema = z.object({
     fates: z.array(z.enum(["ricochet", "phase", "chain", "greed", "vanguard", "detonation"])),
     nukes: z.number().int().min(0), shields: z.number().int().min(0),
   })),
+  campaignWon: z.boolean().optional(),
 });
 
 // ---- Static data table schemas (fail-closed at module load) ----

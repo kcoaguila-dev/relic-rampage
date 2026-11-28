@@ -7,6 +7,7 @@ export function toSnapshot(state: WorldState): RunSnapshot {
     actIndex: state.actIndex, arenaIndex: state.arenaIndex,
     sharedEconomy: { ...state.shared },
     players: state.players.map((p) => ({ id: p.id, baseWeaponTier: p.baseWeaponTier, fates: [...p.fates], nukes: p.nukes, shields: p.shields })),
+    campaignWon: state.campaignWon,
   };
 }
 

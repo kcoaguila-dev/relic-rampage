@@ -203,6 +203,13 @@ styled like the existing settings panel. No framework, no new dependencies clien
 | N4 | Disconnect/reconnect handling (hash cadence + resync already landed in N1) | ✅ Done — drop+rejoin gate test green (below) |
 | N5 | Polish: ping display, delay auto-tune, error messages | Kazuo + a partner complete a run |
 
+N5 also owns: the victory screen (added to local play 2026-11-28 — Act 3
+completion now pauses on a CAMPAIGN COMPLETE choice) is not yet a lockstep
+barrier. Online sessions will step through the victory phase unsynchronised
+if a run ever gets there; give it the portal/fate command treatment (a
+"victory" command with continue/end values) before any real online campaign
+attempt. Local play is unaffected.
+
 N3/N4 gates (tests/net-online.test.ts): two OnlineControllers over the fake
 relay/RTC pair complete the lobby flow (hello → ready → host start → playing,
 hash-identical, p2p status); a build-mismatched guest is a hard stop; a guest

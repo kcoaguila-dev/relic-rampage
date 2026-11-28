@@ -2,7 +2,7 @@ import { createWorld, hashWorld, stepWorld } from "./sim/step.js";
 import { toSnapshot } from "./sim/snapshot.js";
 import { grantTempWeapon, spawnEnemy } from "./sim/combat.js";
 import { triggerLootVacuum } from "./sim/economy.js";
-import { chooseFate, choosePortal, loadArena } from "./sim/progression.js";
+import { chooseFate, choosePortal, completeAct, continueEndless, endRun, loadArena } from "./sim/progression.js";
 import { grantFate } from "./sim/fates.js";
 import { Rng } from "./sim/rng.js";
 import { renderModal } from "./ui/modals.js";
@@ -34,6 +34,8 @@ interface GameDebug {
   triggerVacuum: () => void;
   choosePortal: (choice: "next" | "fate" | "vault") => boolean;
   chooseFate: (fate: string) => boolean;
+  forceCompleteAct: () => void;
+  continueEndless: () => boolean;
   grantFate: (fate: string) => boolean;
   loadArena: (act: number, arena: number) => void;
   restoreCheckpoint: () => boolean;
@@ -162,6 +164,8 @@ async function boot(): Promise<void> {
     triggerVacuum: () => { triggerLootVacuum(state); },
     choosePortal: (choice) => { const rng = Rng.fromState(state.rngState); const ok = choosePortal(state, choice, rng, []); state.rngState = rng.state; return ok; },
     chooseFate: (fate) => { const rng = Rng.fromState(state.rngState); const ok = chooseFate(state, 0, fate as FateId, rng, []); state.rngState = rng.state; return ok; },
+    forceCompleteAct: () => { const rng = Rng.fromState(state.rngState); completeAct(state, rng, []); state.rngState = rng.state; },
+    continueEndless: () => { const rng = Rng.fromState(state.rngState); const ok = continueEndless(state, rng, []); state.rngState = rng.state; return ok; },
     grantFate: (fate) => grantFate(state, 0, fate as FateId, []),
     loadArena: (act, arena) => { state.actIndex = act; state.arenaIndex = arena; state.enemies = []; state.phase = "combat"; const rng = Rng.fromState(state.rngState); loadArena(state, rng, []); state.rngState = rng.state; },
     restoreCheckpoint: () => { const snap = loadCheckpoint(); if (!snap) return false; state = restoreFromSnapshot(snap); return true; },
@@ -204,6 +208,10 @@ async function boot(): Promise<void> {
       lastModalPhase = renderModal(modal, state, {
         choosePortal: (c) => { if (online?.session) online.choose({ cmd: "portal", value: c }); else window.__GAME_DEBUG__?.choosePortal(c); lastModalPhase = ""; },
         chooseFate: (f) => { if (online?.session) online.choose({ cmd: "fate", value: f }); else window.__GAME_DEBUG__?.chooseFate(f); lastModalPhase = ""; },
+        // Victory choices are local-only for now; online runs pause at the
+        // victory screen until the N5 pass gives them lockstep commands.
+        continueEndless: () => { if (!online?.session) window.__GAME_DEBUG__?.continueEndless(); lastModalPhase = ""; },
+        endRun: () => { if (!online?.session) endRun(state); lastModalPhase = ""; },
         hasCheckpoint: state.lastSnapshot !== null || loadCheckpoint() !== null,
       });
     }

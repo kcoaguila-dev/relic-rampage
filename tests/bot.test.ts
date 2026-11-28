@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld } from "../src/sim/step.js";
-import { chooseFate, choosePortal } from "../src/sim/progression.js";
+import { chooseFate, choosePortal, continueEndless } from "../src/sim/progression.js";
 import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame, type WorldState } from "../src/sim/types.js";
 import { computeFlowField, worldToTile } from "../src/sim/flowField.js";
@@ -20,13 +20,15 @@ function losBlocked(s: WorldState, x1: number, y1: number, x2: number, y2: numbe
  * nukes crowds, takes portals. Exists to prove the game is BEATABLE by skilled play —
  * if this bot cannot clear Act 1, the balance is wrong, not the bot.
  */
-function botPlay(s: WorldState, maxTicks: number): { ticks: number; log: string[] } {
+function botPlay(s: WorldState, maxTicks: number, stopWhen: (s: WorldState) => boolean): { ticks: number; log: string[]; sawVictory: boolean } {
   const log: string[] = [];
   let fateTaken = false;
+  let sawVictory = false;
   for (let t = 0; t < maxTicks; t++) {
     if (s.gameOver) break;
-    if (s.actIndex >= 2) break;
+    if (stopWhen(s)) break;
     const rng = Rng.fromState(s.rngState);
+    if (s.phase === "victory") { sawVictory = true; continueEndless(s, rng, []); s.rngState = rng.state; continue; }
     if (s.phase === "portal_choice") { choosePortal(s, fateTaken ? "next" : "fate", rng, []); s.rngState = rng.state; continue; }
     if (s.phase === "fate_temple") { const offer = s.fateOffers[0]; if (offer) { chooseFate(s, 0, offer, rng, []); fateTaken = true; } s.rngState = rng.state; continue; }
     const f = emptyInputFrame(s.tick, 1);
@@ -67,16 +69,27 @@ function botPlay(s: WorldState, maxTicks: number): { ticks: number; log: string[
     const after = `${s.actIndex}/${s.arenaIndex}/${s.phase}`;
     if (before !== after) log.push(`tick ${s.tick}: ${before} -> ${after} (hp ${Math.ceil(p.hp)}, kills ${s.shared.totalKills})`);
   }
-  return { ticks: s.tick, log };
+  return { ticks: s.tick, log, sawVictory };
 }
 
 describe("bot playthrough (balance proof)", () => {
   it("a competent bot clears Act 1 and reaches Act 2", () => {
     const s = createWorld(2026, 1);
-    const { log } = botPlay(s, 60 * 60 * 12);
+    const { log } = botPlay(s, 60 * 60 * 12, (w) => w.actIndex >= 2);
     console.log("bot run:", log.join(" | ") || "no transitions", `| final: act ${s.actIndex} arena ${s.arenaIndex} phase ${s.phase} hp ${Math.ceil(s.players[0]?.hp ?? 0)} kills ${s.shared.totalKills} score ${s.shared.score} gameOver=${s.gameOver}`);
     console.log("remaining enemies:", s.enemies.map((e) => `${e.kind}@${Math.round(e.x)},${Math.round(e.y)} hp${Math.ceil(e.hp)}`).join(" ") || "none", "| wave left:", s.wavePlan.length - s.wavePlanIndex, "| player:", Math.round(s.players[0]?.x ?? 0), Math.round(s.players[0]?.y ?? 0), "| pickups:", s.pickups.length);
     expect(s.gameOver).toBe(false);
     expect(s.actIndex).toBe(2);
   }, 120000);
+
+  it("a competent bot clears the whole campaign (Acts 1–3), wins, and enters Endless Overdrive", () => {
+    const s = createWorld(2026, 1);
+    const { log, sawVictory } = botPlay(s, 60 * 60 * 45, (w) => w.actIndex >= 4 && w.arenaIndex >= 1);
+    console.log("campaign run:", log.join(" | ") || "no transitions", `| final: act ${s.actIndex} arena ${s.arenaIndex} phase ${s.phase} hp ${Math.ceil(s.players[0]?.hp ?? 0)} kills ${s.shared.totalKills} score ${s.shared.score} gameOver=${s.gameOver} campaignWon=${s.campaignWon}`);
+    expect(s.gameOver).toBe(false);
+    expect(sawVictory).toBe(true); // the victory screen was reached (Act 3 boss beaten)
+    expect(s.campaignWon).toBe(true);
+    expect(s.actIndex).toBe(4); // chose Endless and cleared its first arena
+    expect(s.arenaIndex).toBeGreaterThanOrEqual(1);
+  }, 180000);
 });

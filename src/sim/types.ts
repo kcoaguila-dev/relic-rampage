@@ -52,7 +52,7 @@ export interface SharedEconomy { gems: number; keys: number; score: number; mult
 export interface WorldState {
   tick: number; seed: number; rngState: RngState;
   actIndex: number; arenaIndex: number;
-  phase: "combat" | "loot_vacuum" | "portal_choice" | "fate_temple" | "bonus_vault";
+  phase: "combat" | "loot_vacuum" | "portal_choice" | "fate_temple" | "bonus_vault" | "victory";
   arenaTimeTicks: number;
   shared: SharedEconomy;
   players: PlayerState[]; enemies: EnemyState[]; projectiles: ProjectileState[]; pickups: PickupState[];
@@ -63,6 +63,9 @@ export interface WorldState {
   arenaKind: "normal" | "boss";
   fateOffers: FateId[];
   gameOver: boolean;
+  /** True once Act 3 (the final campaign act) has been completed. The run is
+   *  WON at that point; Endless Overdrive afterwards is bonus play. */
+  campaignWon: boolean;
   lastCheckpointAct: number;
   lastSnapshot: RunSnapshot | null;
 }
@@ -102,4 +105,8 @@ export interface RunSnapshot {
   actIndex: number; arenaIndex: number;
   sharedEconomy: SharedEconomy;
   players: Array<{ id: number; baseWeaponTier: number; fates: FateId[]; nukes: number; shields: number }>;
+  /** Optional so pre-victory saves still validate (and sit outside the
+   *  checksum's canonical form, so old envelopes keep verifying). The
+   *  `| undefined` matches the Zod schema's inferred shape. */
+  campaignWon?: boolean | undefined;
 }
