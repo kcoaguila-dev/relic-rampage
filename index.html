@@ -29,5 +29,14 @@
 </div>
 <div id="hud"><b>RELIC RAMPAGE</b> — Phase 0 greybox<br/><span id="debug-stats">tick 0 · fps 0</span><br/>loading…</div>
 <script type="module" src="/src/main.ts"></script>
+<script>
+window.__BOOT_STAGE__ = "shell";
+setTimeout(function () {
+  if (!window.__GAME_DEBUG__) {
+    var h = document.getElementById("hud");
+    if (h) h.innerHTML = "<b>RELIC RAMPAGE</b> — BOOT STUCK<br/>stage: " + (window.__BOOT_STAGE__ || "none") + "<br/>error: " + (window.__BOOT_ERROR__ || "none");
+  }
+}, 6000);
+</script>
 </body>
 </html>

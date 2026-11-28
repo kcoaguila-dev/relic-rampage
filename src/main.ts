@@ -38,7 +38,10 @@ interface GameDebug {
 }
 declare global { interface Window { __GAME_DEBUG__?: GameDebug } }
 
+function bootStage(stage: string): void { (window as unknown as { __BOOT_STAGE__?: string }).__BOOT_STAGE__ = stage; }
+bootStage("module");
 async function boot(): Promise<void> {
+  bootStage("boot");
   const parent = document.getElementById("app"); if (!parent) throw new Error("#app missing");
   const hud = document.getElementById("hud");
   const modal = document.getElementById("modal");
@@ -72,7 +75,7 @@ async function boot(): Promise<void> {
     const file = fileImport.files?.[0]; if (!file) return;
     void importCheckpointFile(file).then((snap) => { saveCheckpoint(snap); state = restoreFromSnapshot(snap); }).catch(() => { window.alert("That save file is invalid or tampered — it was rejected."); });
   });
-  const renderer = new Renderer(); await renderer.init(parent);
+  const renderer = new Renderer(); bootStage("renderer-init"); await renderer.init(parent); bootStage("renderer-ready");
   input.attach();
   window.__GAME_DEBUG__ = {
     getState: () => state,
@@ -117,4 +120,10 @@ async function boot(): Promise<void> {
   };
   requestAnimationFrame(loop);
 }
-void boot();
+void boot().catch((err: unknown) => {
+  // Boot diagnostics: surface the failure on the page itself (visible in screenshots / QA).
+  const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+  const hudEl = document.getElementById("hud");
+  if (hudEl) hudEl.innerHTML = `<b>RELIC RAMPAGE</b> — BOOT FAILED<br/>${msg}<br/>If this mentions WebGL, this browser/profile has WebGL disabled.`;
+  (window as unknown as { __BOOT_ERROR__?: string }).__BOOT_ERROR__ = msg;
+});
