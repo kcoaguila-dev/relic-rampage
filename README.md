@@ -6,8 +6,8 @@ act bosses. Built phase-by-phase from `PLAN.md`.
 
 ## Play
 
-**▶ Play in your browser: https://rawcdn.githack.com/kcoaguila-dev/relic-rampage/main/relic-rampage-single.html**
-(single-file build of the latest `main`; add `?players=2` for local co-op)
+**▶ Play in your browser: https://kcoaguila-dev.github.io/relic-rampage/**
+(auto-deployed from `main` on every push; add `?players=2` for local co-op)
 
 - **Move** WASD / arrows · **Aim** mouse · **Fire** hold LMB · **Phase Dash** Shift/Space (2 charges, i-frames)
 - **Nuke** Q (when stocked) · **Interact** E

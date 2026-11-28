@@ -147,11 +147,13 @@ export class Renderer {
       }
       g.circle(p.x, p.y, 20).fill(color);
       g.circle(p.x, p.y, 8).fill(PALETTE.playerCore);
-      // Gun barrel: aim is a RAW world-space delta (mouse scheme) whose magnitude is
-      // the distance to the cursor — it must be normalized before scaling, or the
-      // "barrel" becomes a screen-long ray toward the cursor (the death-screen line).
+      // Gun barrel as a filled quad (path-free): the moveTo/lineTo version could
+      // still emit a (0,0)-origin segment on the death frame in Pixi v8, even with
+      // the aim normalized — a polygon shape instruction cannot.
       const bp = barrelEndpoint(p.x, p.y, p.aimX, p.aimY);
-      this.fx.moveTo(p.x, p.y); this.fx.lineTo(bp[0], bp[1]).stroke({ width: 3, color });
+      const ux = (bp[0] - p.x) / 34, uy = (bp[1] - p.y) / 34; // unit aim (barrel is 34 long)
+      const px = -uy * 1.5, py = ux * 1.5; // perpendicular half-width
+      if (ux !== 0 || uy !== 0) this.fx.poly([p.x + px, p.y + py, bp[0] + px, bp[1] + py, bp[0] - px, bp[1] - py, p.x - px, p.y - py]).fill(color);
       if (p.hp < p.maxHp) g.rect(p.x - 20, p.y - 32, 40 * Math.max(0, p.hp / p.maxHp), 4).fill(color);
     }
   }
