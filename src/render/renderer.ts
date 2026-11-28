@@ -131,7 +131,8 @@ export class Renderer {
       const color = playerColors[p.id % playerColors.length] ?? PALETTE.player;
       if (p.downed) {
         g.circle(p.x, p.y, 20).fill({ color: 0x666666, alpha: 0.7 });
-        this.fx.arc(p.x, p.y, 30, -Math.PI / 2, -Math.PI / 2 + (p.reviveProgressTicks / 180) * Math.PI * 2).stroke({ width: 4, color });
+        this.fx.circle(p.x, p.y, 36).stroke({ width: 2, color, alpha: 0.35 });
+        this.fx.arc(p.x, p.y, 36, -Math.PI / 2, -Math.PI / 2 + (p.reviveProgressTicks / 150) * Math.PI * 2).stroke({ width: 6, color });
         continue;
       }
       g.circle(p.x, p.y, 20).fill(color);

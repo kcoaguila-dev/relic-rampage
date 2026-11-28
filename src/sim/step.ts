@@ -15,6 +15,9 @@ import {
 
 export { PLAYER_SPEED } from "./movement.js";
 
+export const REVIVE_RADIUS = 130;
+export const REVIVE_TICKS = 150;
+
 export function createWorld(seed: number, playerCount = 1): WorldState {
   const rng = new Rng(seed);
   const players: PlayerState[] = Array.from({ length: playerCount }, (_, i) => ({
@@ -92,17 +95,19 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   }
   stepEconomy(state, events);
   stepProgression(state, rng, events);
-  // Downed & revive rings (co-op): a downed player is revived by a teammate standing close for 3s.
+  // Downed & revive rings (co-op): a downed player is revived by a teammate standing close.
+  // Radius/time were 90px/180t — browser playtesters repeatedly failed to revive at
+  // ~100px eyeballed distances, so both are more forgiving now.
   for (const p of state.players) {
     if (p.hp <= 0 && !p.downed) { p.downed = true; p.reviveProgressTicks = 0; events.push({ type: "PLAYER_DOWNED", playerId: p.id }); }
   }
   for (const p of state.players) {
     if (!p.downed) continue;
-    const helper = state.players.some((o) => o.id !== p.id && !o.downed && Math.hypot(o.x - p.x, o.y - p.y) <= 90);
+    const helper = state.players.some((o) => o.id !== p.id && !o.downed && Math.hypot(o.x - p.x, o.y - p.y) <= REVIVE_RADIUS);
     if (helper) {
       p.reviveProgressTicks++;
-      if (p.reviveProgressTicks >= 180) { p.downed = false; p.hp = 50; p.reviveProgressTicks = 0; p.iframeTicks = 60; events.push({ type: "PLAYER_REVIVED", playerId: p.id }); }
-    } else if (p.reviveProgressTicks > 0) p.reviveProgressTicks = Math.max(0, p.reviveProgressTicks - 2);
+      if (p.reviveProgressTicks >= REVIVE_TICKS) { p.downed = false; p.hp = 50; p.reviveProgressTicks = 0; p.iframeTicks = 60; events.push({ type: "PLAYER_REVIVED", playerId: p.id }); }
+    } else if (p.reviveProgressTicks > 0 && state.tick % 2 === 0) p.reviveProgressTicks = Math.max(0, p.reviveProgressTicks - 1);
   }
   // Game over only when the whole squad is down
   if (!state.gameOver && state.players.length > 0 && state.players.every((p) => p.downed)) {
