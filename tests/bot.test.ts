@@ -29,7 +29,7 @@ function botPlay(s: WorldState, maxTicks: number, stopWhen: (s: WorldState) => b
     if (stopWhen(s)) break;
     const rng = Rng.fromState(s.rngState);
     if (s.phase === "victory") { sawVictory = true; continueEndless(s, rng, []); s.rngState = rng.state; continue; }
-    if (s.phase === "portal_choice") { choosePortal(s, fateTaken ? "next" : "fate", rng, []); s.rngState = rng.state; continue; }
+    if (s.phase === "portal_choice") { choosePortal(s, !fateTaken && s.shared.keys >= 1 ? "fate" : "next", rng, []); s.rngState = rng.state; continue; }
     if (s.phase === "fate_temple") { const offer = s.fateOffers[0]; if (offer) { chooseFate(s, 0, offer, rng, []); fateTaken = true; } s.rngState = rng.state; continue; }
     const f = emptyInputFrame(s.tick, 1);
     const inp = f.players[0]; const p = s.players[0];

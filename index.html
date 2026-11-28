@@ -80,6 +80,13 @@
 .runend-stats .lbl{color:var(--gold)}
 .runend-btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
 #modal button.primary{border-color:var(--gold);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 14px rgba(255,214,10,.35)}
+#modal button.portal-card{display:flex;flex-direction:column;align-items:center;gap:8px;width:218px;padding:16px 14px 14px;text-align:center;position:relative}
+#modal button.portal-card:hover{border-color:var(--cyan);box-shadow:0 5px 0 rgba(0,0,0,.5),0 0 18px rgba(0,229,255,.4)}
+.cost-tag{position:absolute;top:-11px;left:50%;transform:translateX(-50%);background:linear-gradient(180deg,#5b21b6,#3b1178);color:#fdf6ff;border:2px solid var(--gold);border-radius:999px;padding:2px 12px;font-size:11px;font-weight:800;letter-spacing:.1em;white-space:nowrap}
+.portal-art{font-size:46px;line-height:1.15;filter:drop-shadow(0 0 12px rgba(0,229,255,.55))}
+#modal button.cant-afford{opacity:.55}
+#modal button.cant-afford .portal-art{filter:grayscale(.8)}
+#modal button.primary-cyan{border-color:var(--cyan);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 16px rgba(0,229,255,.45)}
 </style>
 </div>
 <div id="pause" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,5,18,.66);z-index:11">

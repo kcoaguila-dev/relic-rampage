@@ -66,7 +66,7 @@ describe("Phase 6 polish", () => {
     };
     const el = new FakeEl();
     expect(renderModal(el as unknown as HTMLElement, s, actions)).toBe("victory");
-    expect(el.innerHTML).toContain("CAMPAIGN COMPLETE");
+    expect(el.innerHTML).toContain("VICTORY!"); // mockup plaque copy
     expect(el.buttons.length).toBe(2);
     el.buttons[0]?.click();
     el.buttons[1]?.click();

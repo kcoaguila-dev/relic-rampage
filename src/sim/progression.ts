@@ -117,17 +117,26 @@ export function restoreFromSnapshot(snap: RunSnapshot): WorldState {
 
 export type PortalChoice = "next" | "fate" | "vault";
 
+/** Portal prices in keys (Kazuo's portal mockup): Next Arena is free, the
+ *  Fate Temple costs 1 key, the Bonus Vault 2. Fail-closed: an unaffordable
+ *  choice is rejected and nothing is charged. */
+export const PORTAL_COSTS: Readonly<Record<PortalChoice, number>> = { next: 0, fate: 1, vault: 2 };
+
 export function choosePortal(state: WorldState, choice: PortalChoice, rng: Rng, events: SimEvent[]): boolean {
   if (state.phase !== "portal_choice") return false;
   if (choice === "next") { advanceArena(state, rng, events); return true; }
   if (choice === "fate") {
     const offers = generateFateOffers(state, rng, 0);
     if (offers.length === 0) { advanceArena(state, rng, events); return true; }
+    if (state.shared.keys < PORTAL_COSTS.fate) return false;
+    state.shared.keys -= PORTAL_COSTS.fate;
     state.fateOffers = offers;
     state.phase = "fate_temple";
     return true;
   }
   // Bonus Vault: a hoard + guardians. Leaving requires collecting everything and clearing guardians.
+  if (state.shared.keys < PORTAL_COSTS.vault) return false;
+  state.shared.keys -= PORTAL_COSTS.vault;
   state.phase = "bonus_vault";
   events.push({ type: "VAULT_ENTERED" });
   for (let i = 0; i < 10; i++) dropPickup(state, "gem", ARENA_WIDTH / 2 + rng.range(-260, 260), ARENA_HEIGHT / 2 + rng.range(-160, 160), 1);

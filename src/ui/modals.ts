@@ -1,6 +1,7 @@
 import type { WorldState } from "../sim/types.js";
 import { FATES } from "../data/fates.js";
-import { ARENAS_PER_ACT } from "../sim/progression.js";
+import { ARENAS_PER_ACT, PORTAL_COSTS } from "../sim/progression.js";
+import { FATE_IDS } from "../data/fates.js";
 import { fateIconImg, playerKeyFor, spriteImg } from "../render/sprites.js";
 import { fmtScore, peakMultiplierOf } from "./hud.js";
 
@@ -60,10 +61,21 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
   }
   if (state.phase === "victory") {
     el.style.display = "flex";
-    el.innerHTML = `<div class="card"><div style="text-align:center">${spriteImg(playerKeyFor(0), 84)}</div><h2>🏆 CAMPAIGN COMPLETE!</h2>
-      <p>You beat the Act 3 boss and cleared Hex &amp; Hollowpoint.</p>${runSummaryHtml(state)}
-      <button data-action="endless">♾ Enter Endless Overdrive (Act 4+)</button>
-      <button data-action="end">🏁 End Run</button></div>`;
+    const p = state.players[0];
+    const mins = Math.floor(state.tick / 3600); const secs = Math.floor((state.tick % 3600) / 60);
+    const fateSlots = FATE_IDS.map((id) => p && p.fates.includes(id)
+      ? fateIconImg(id, 24)
+      : `<span style="opacity:.28;filter:grayscale(1)">${fateIconImg(id, 24)}</span>`).join(" ");
+    el.innerHTML = `<div class="card wide"><div class="sign">ACT ${state.actIndex} CLEARED — VICTORY!</div>` +
+      `<div class="runend"><div class="runend-portrait">${spriteImg(playerKeyFor(0), 96)}</div>` +
+      `<div class="runend-stats">` +
+      `<div><span class="lbl">FINAL SCORE:</span> ${fmtScore(state.shared.score)}</div>` +
+      `<div><span class="lbl">TIME:</span> ${mins}:${secs.toString().padStart(2, "0")}</div>` +
+      `<div><span class="lbl">FATES:</span> ${p ? p.fates.length : 0}/6 &nbsp;${fateSlots}</div>` +
+      `<div style="font-size:11.5px;font-weight:500;opacity:.75">Kills ${state.shared.totalKills} · Gems collected ${state.shared.totalGemsCollected}</div>` +
+      `</div></div>` +
+      `<div class="runend-btns"><button data-action="endless" class="primary-cyan"><span class="fate-num">1</span> ♾ ENDLESS OVERDRIVE</button>` +
+      `<button data-action="end"><span class="fate-num">2</span> 🏁 END RUN</button></div></div>`;
     el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
       if (b.getAttribute("data-action") === "endless") actions.continueEndless();
       else actions.endRun();
@@ -72,10 +84,24 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
   }
   if (state.phase === "portal_choice") {
     el.style.display = "flex";
-    el.innerHTML = `<div class="card"><div class="sign">ARENA CLEARED — CHOOSE</div>
-      <button data-choice="next"><span class="fate-num">1</span> ➡ Next Arena</button>
-      <button data-choice="fate"><span class="fate-num">2</span> 🔮 Fate Temple</button>
-      <button data-choice="vault"><span class="fate-num">3</span> 💰 Bonus Vault <small>(no key required in greybox)</small></button></div>`;
+    const keys = state.shared.keys;
+    const card = (choice: "next" | "fate" | "vault", art: string, name: string, sub: string, idx: number): string => {
+      const cost = PORTAL_COSTS[choice];
+      const afford = keys >= cost;
+      const tag = cost === 0 ? "FREE" : `${cost} KEY${cost > 1 ? "S" : ""}`;
+      return `<button class="portal-card${afford ? "" : " cant-afford"}" data-choice="${choice}">` +
+        `<span class="cost-tag">${tag}</span>` +
+        `<span class="portal-art">${art}</span>` +
+        `<span class="fate-name">${name}</span>` +
+        `<span class="fate-short">${sub}</span>` +
+        (afford ? "" : `<span class="fate-long">🔑 you have ${keys} — not enough</span>`) +
+        `<span class="fate-num">[${idx}]</span></button>`;
+    };
+    el.innerHTML = `<div class="card wide"><div class="sign">ARENA CLEARED — CHOOSE PORTAL</div><div class="fate-grid">` +
+      card("next", "🌀", "NEXT ARENA", "ADVANCE WAVE", 1) +
+      card("fate", "🔮", "FATE TEMPLE", "CLAIM 1 OF 3 FATES", 2) +
+      card("vault", "💰", "BONUS VAULT", "HEAVY WEAPON + GEMS", 3) +
+      `</div></div>`;
     el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => actions.choosePortal(b.getAttribute("data-choice") as "next")));
     return "portal_choice";
   }

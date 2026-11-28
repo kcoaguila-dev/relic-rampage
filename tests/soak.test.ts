@@ -26,6 +26,7 @@ describe("soak", () => {
       inp.nuke = t % 900 === 0;
       stepWorld(s, f); // assertWorldInvariants runs inside every tick and throws on any violation
       if (s.phase === "portal_choice") {
+        s.shared.keys = 99; // portal pricing (mockup) is covered in progression.test; the soak buys every branch
         const choice = rotation[portalCount % rotation.length] ?? "next";
         portalCount++;
         branchesVisited.add(choice);

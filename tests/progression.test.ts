@@ -27,8 +27,10 @@ describe("portal & fate temple", () => {
     const s = createWorld(61);
     clearCurrentArena(s);
     expect(s.phase).toBe("portal_choice");
+    s.shared.keys = 1; // Fate Temple costs 1 key (portal mockup pricing)
     const rng = new Rng(5);
     expect(choosePortal(s, "fate", rng, [])).toBe(true);
+    expect(s.shared.keys).toBe(0);
     expect(s.phase).toBe("fate_temple");
     expect(s.fateOffers.length).toBe(3);
     expect(new Set(s.fateOffers).size).toBe(3);
@@ -52,6 +54,21 @@ describe("portal & fate temple", () => {
     const s = createWorld(63);
     expect(choosePortal(s, "next", new Rng(7), [])).toBe(false);
   });
+  it("unaffordable portal choices are rejected and charge nothing (mockup pricing)", () => {
+    const s = createWorld(65);
+    clearCurrentArena(s);
+    expect(s.phase).toBe("portal_choice");
+    expect(s.shared.keys).toBe(0);
+    expect(choosePortal(s, "fate", new Rng(9), [])).toBe(false);
+    expect(choosePortal(s, "vault", new Rng(9), [])).toBe(false);
+    expect(s.phase).toBe("portal_choice");
+    expect(s.shared.keys).toBe(0);
+    s.shared.keys = 1; // enough for the temple, not the vault
+    expect(choosePortal(s, "vault", new Rng(9), [])).toBe(false);
+    expect(s.shared.keys).toBe(1);
+    expect(choosePortal(s, "fate", new Rng(9), [])).toBe(true);
+    expect(s.shared.keys).toBe(0);
+  });
 });
 
 describe("bonus vault", () => {
@@ -59,7 +76,9 @@ describe("bonus vault", () => {
     const s = createWorld(64);
     clearCurrentArena(s);
     const arenaBefore = s.arenaIndex;
+    s.shared.keys = 2; // Bonus Vault costs 2 keys (portal mockup pricing)
     expect(choosePortal(s, "vault", new Rng(8), [])).toBe(true);
+    expect(s.shared.keys).toBe(0);
     expect(s.phase).toBe("bonus_vault");
     expect(s.pickups.length).toBeGreaterThanOrEqual(13);
     expect(s.enemies.filter((e) => e.kind === "runner").length).toBe(4);
