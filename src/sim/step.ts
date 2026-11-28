@@ -24,7 +24,7 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     dashCharges: 2, dashCooldownTicks: 0, iframeTicks: 0,
     dashBufferTicks: 0, dashTicks: 0, dashDirX: 1, dashDirY: 0, fireCooldownTicks: 0,
     lastDashTick: -9999, hitCounter: 0, droneCooldownTicks: 0, droneFireTicks: 0,
-    downed: false, reviveProgressTicks: 0,
+    downed: false, reviveProgressTicks: 0, dashInputPrev: false,
     baseWeaponTier: 1, fates: [], nukes: 1, shields: 0,
     tempWeaponId: null, tempWeaponBattery: 0,
   }));

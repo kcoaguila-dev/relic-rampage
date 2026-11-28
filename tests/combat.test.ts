@@ -70,3 +70,23 @@ describe("spatial hash", () => {
     }
   });
 });
+
+describe("dash input", () => {
+  it("holding dash spends ONE charge; a fresh press spends the second", () => {
+    const s = createWorld(4242, 1);
+    s.nextSpawnTick = Number.MAX_SAFE_INTEGER;
+    const p = s.players[0]; if (!p) throw new Error("player");
+    for (let t = 0; t < 30; t++) {
+      const f = emptyInputFrame(s.tick, 1); const inp = f.players[0]; if (!inp) throw new Error("input");
+      inp.dash = true; inp.moveX = 1;
+      stepWorld(s, f);
+    }
+    expect(p.dashCharges).toBe(1); // held for 30 ticks: one dash only
+    // release, then press again -> second charge
+    stepWorld(s, emptyInputFrame(s.tick, 1));
+    const f2 = emptyInputFrame(s.tick, 1); const i2 = f2.players[0]; if (!i2) throw new Error("input");
+    i2.dash = true; i2.moveX = 1;
+    stepWorld(s, f2);
+    expect(p.dashCharges).toBe(0);
+  });
+});

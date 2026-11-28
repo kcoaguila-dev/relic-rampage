@@ -14,8 +14,10 @@ export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: Sim
   // Aim
   const aimLen = Math.hypot(inp.aimX, inp.aimY);
   if (aimLen > 0.0001) { p.aimX = inp.aimX / aimLen; p.aimY = inp.aimY / aimLen; }
-  // Buffer dash presses
-  if (inp.dash) p.dashBufferTicks = DASH_BUFFER_TICKS;
+  // Buffer dash PRESSES (edge-triggered): holding dash must not chain-spend both charges.
+  const dashPressed = inp.dash && !p.dashInputPrev;
+  p.dashInputPrev = inp.dash;
+  if (dashPressed) p.dashBufferTicks = DASH_BUFFER_TICKS;
   else if (p.dashBufferTicks > 0) p.dashBufferTicks--;
   // Recharge
   if (p.dashCharges < MAX_DASH_CHARGES) {

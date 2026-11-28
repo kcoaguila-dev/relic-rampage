@@ -27,7 +27,7 @@ export interface PlayerState {
   dashBufferTicks: number; dashTicks: number; dashDirX: number; dashDirY: number;
   fireCooldownTicks: number;
   lastDashTick: number; hitCounter: number; droneCooldownTicks: number; droneFireTicks: number;
-  downed: boolean; reviveProgressTicks: number;
+  downed: boolean; reviveProgressTicks: number; dashInputPrev: boolean;
   baseWeaponTier: number; fates: FateId[]; nukes: number; shields: number;
   tempWeaponId: string | null; tempWeaponBattery: number;
 }

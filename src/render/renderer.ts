@@ -12,13 +12,14 @@ export class Renderer {
   readonly camera = new Camera();
   private readonly world = new Container();
   private readonly gfx = new Graphics();
+  private readonly fx = new Graphics(); // separate layer: Pixi arc() on the shared path drew a stray line from (0,0)
   private readonly ghosts: Ghost[] = [];
   scale = 1; offsetX = 0; offsetY = 0;
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ background: PALETTE.floor, antialias: true, resizeTo: window });
     parent.appendChild(this.app.canvas);
     this.app.stage.addChild(this.world);
-    this.world.addChild(this.gfx);
+    this.world.addChild(this.gfx); this.world.addChild(this.fx);
     this.resize();
     window.addEventListener("resize", () => this.resize());
   }
@@ -85,7 +86,7 @@ export class Renderer {
     this.world.scale.set(this.viewScale);
     this.world.x = this.viewX + this.camera.offsetX * this.viewScale;
     this.world.y = this.viewY + this.camera.offsetY * this.viewScale;
-    const g = this.gfx; g.clear();
+    const g = this.gfx; g.clear(); this.fx.clear();
     g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).fill(PALETTE.floor);
     g.setStrokeStyle({ width: 1, color: PALETTE.grid });
     for (let x = 0; x <= ARENA_WIDTH; x += 48) { g.moveTo(x, 0); g.lineTo(x, ARENA_HEIGHT); }
@@ -129,7 +130,7 @@ export class Renderer {
       const color = playerColors[p.id % playerColors.length] ?? PALETTE.player;
       if (p.downed) {
         g.circle(p.x, p.y, 20).fill({ color: 0x666666, alpha: 0.7 });
-        g.arc(p.x, p.y, 30, -Math.PI / 2, -Math.PI / 2 + (p.reviveProgressTicks / 180) * Math.PI * 2).stroke({ width: 4, color });
+        this.fx.arc(p.x, p.y, 30, -Math.PI / 2, -Math.PI / 2 + (p.reviveProgressTicks / 180) * Math.PI * 2).stroke({ width: 4, color });
         continue;
       }
       g.circle(p.x, p.y, 20).fill(color);
