@@ -2,7 +2,8 @@ import { createWorld, hashWorld, stepWorld } from "./sim/step.js";
 import { toSnapshot } from "./sim/snapshot.js";
 import { grantTempWeapon, spawnEnemy } from "./sim/combat.js";
 import { triggerLootVacuum } from "./sim/economy.js";
-import { chooseFate, choosePortal, completeAct, continueEndless, endRun, loadArena } from "./sim/progression.js";
+import { chooseFate, choosePortal, completeAct, continueEndless, endRun, layoutIndexFor, loadArena } from "./sim/progression.js";
+import { arenaName } from "./data/arenas.js";
 import { grantFate } from "./sim/fates.js";
 import { Rng } from "./sim/rng.js";
 import { renderModal } from "./ui/modals.js";
@@ -113,6 +114,14 @@ async function boot(): Promise<void> {
   const onlineBarEl = document.getElementById("onlinebar");
   const saveBarEl = document.getElementById("savebar");
   let lastChromeHidden: boolean | null = null;
+  // Juice (iteration A): hurt vignette + arena intro banner elements/state.
+  const vignetteEl = document.getElementById("vignette");
+  const bannerEl = document.getElementById("banner");
+  const bannerMain = document.getElementById("banner-main");
+  const bannerSub = document.getElementById("banner-sub");
+  let hurtFlash = 0;
+  let lastArenaKey = "";
+  let bannerShownAt = -1;
   // Save bar wiring
   const btnContinue = document.getElementById("btn-continue") as HTMLButtonElement | null;
   const btnExport = document.getElementById("btn-export") as HTMLButtonElement | null;
@@ -305,6 +314,7 @@ async function boot(): Promise<void> {
           events = stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)));
         }
         renderer.handleEvents(events, now, state);
+        if (events.some((e) => e.type === "PLAYER_HURT")) hurtFlash = 1;
         // Rifle fire SFX is event-adjacent: poll fire state via projectile spawn is internal; use a light tick sound only on hits/kills/dash.
         synth.handle(events, state.shared.multiplierTier);
         bgm.handleEvents(events); // duck the music on nukes / player hurt
@@ -314,6 +324,27 @@ async function boot(): Promise<void> {
       }
     }
     renderer.render(state, elapsed);
+    // Hurt vignette: a red flash on damage + a breathing pulse under 30 HP.
+    hurtFlash = Math.max(0, hurtFlash - elapsed * 2.4);
+    if (vignetteEl) {
+      const p0 = state.players[0];
+      const lowHp = p0 && !p0.downed && p0.hp > 0 && p0.hp <= 30 && state.phase === "combat" ? 0.30 + 0.14 * Math.sin(now / 240) : 0;
+      vignetteEl.style.opacity = String(Math.min(0.85, Math.max(hurtFlash * 0.6, lowHp)));
+    }
+    // Arena intro banner: layout name on every fresh arena (combat entry).
+    const arenaKey = `${state.actIndex}:${state.arenaIndex}:${state.phase === "combat"}`;
+    if (arenaKey !== lastArenaKey) {
+      const entering = state.phase === "combat" && !titleOpen && lastArenaKey !== "";
+      lastArenaKey = arenaKey;
+      if (entering && bannerEl && bannerMain && bannerSub) {
+        const boss = state.arenaIndex === 5;
+        bannerMain.textContent = boss ? "⚠ FINAL ARENA ⚠" : `ACT ${state.actIndex} — ARENA ${state.arenaIndex + 1}`;
+        bannerSub.textContent = boss ? "THE WARDEN AWAKENS" : arenaName(layoutIndexFor(state.actIndex, state.arenaIndex)).toUpperCase();
+        bannerEl.style.opacity = "1";
+        bannerShownAt = now;
+      }
+    }
+    if (bannerEl && bannerShownAt > 0 && now - bannerShownAt > 1900) { bannerEl.style.opacity = "0"; bannerShownAt = -1; }
     syncTouchUi();
     const hideChrome = state.phase === "combat" && !titleOpen && !(online && !online.session);
     if (hideChrome !== lastChromeHidden) {

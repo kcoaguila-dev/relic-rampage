@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, TilingSprite, type Texture } from "pixi.js";
+import { Application, Container, Graphics, Sprite, Text, TilingSprite, type Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE, trapPhaseAt, type SimEvent, type WorldState } from "../sim/types.js";
 import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
 import { PALETTE, isColorblindActive } from "./palette.js";
@@ -41,6 +41,39 @@ export class Renderer {
   private readonly playerFlip = new Map<number, number>();
   /** Spawn-gate telegraph markers from SPAWN_TELEGRAPH events (tick-based). */
   private telegraphs: Array<{ x: number; y: number; until: number }> = [];
+  // ---- Juice (VS-style popcorn feedback, all render-side) ----
+  private readonly textLayer = new Container();
+  private readonly floaters: Array<{ t: Text; ttl: number; max: number; vy: number }> = [];
+  private readonly particles: Array<{ x: number; y: number; vx: number; vy: number; ttl: number; max: number; color: number; size: number }> = [];
+  private streak = 0;
+  private lastKillAt = -1e9;
+
+  private spawnFloater(x: number, y: number, str: string, size: number, color: number, ttl = 0.65): void {
+    let f = this.floaters.find((o) => o.ttl <= 0);
+    if (!f) {
+      if (this.floaters.length >= 44) return;
+      const t = new Text({ text: "", style: { fontFamily: '"M PLUS Rounded 1c", sans-serif', fontSize: 25, fontWeight: "800", fill: 0xffffff, stroke: { color: 0x0b0d14, width: 4 } } });
+      t.anchor.set(0.5);
+      this.textLayer.addChild(t);
+      f = { t, ttl: 0, max: ttl, vy: -66 };
+      this.floaters.push(f);
+    }
+    f.t.text = str;
+    f.t.style.fontSize = size;
+    f.t.style.fill = color;
+    f.t.position.set(x, y);
+    f.t.alpha = 1;
+    f.t.visible = true;
+    f.ttl = ttl; f.max = ttl; f.vy = -66;
+  }
+
+  private spawnKillParticles(x: number, y: number, color: number): void {
+    for (let i = 0; i < 8 && this.particles.length < 260; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 60 + Math.random() * 190;
+      this.particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, ttl: 0.42, max: 0.42, color, size: 3 + Math.random() * 4 });
+    }
+  }
   private floorTile: TilingSprite | null = null;
   private lastArenaKey = "";
   scale = 1; offsetX = 0; offsetY = 0;
@@ -48,7 +81,7 @@ export class Renderer {
     await this.app.init({ background: PALETTE.floor, antialias: true, resizeTo: window });
     parent.appendChild(this.app.canvas);
     this.app.stage.addChild(this.world);
-    this.world.addChild(this.gfx); this.world.addChild(this.spriteLayer); this.world.addChild(this.fx);
+    this.world.addChild(this.gfx); this.world.addChild(this.spriteLayer); this.world.addChild(this.fx); this.world.addChild(this.textLayer);
     loadSprites(); // fire-and-forget: boot never waits, missing PNGs fall back to vector shapes
     this.resize();
     window.addEventListener("resize", () => this.resize());
@@ -113,6 +146,21 @@ export class Renderer {
       if (e.type === "ENEMY_KILLED") {
         this.camera.addTrauma(0.25); this.camera.hitstop(20, now);
         this.decals.push({ kind: "splat", x: e.x, y: e.y, angle: 0, seed: e.enemyId });
+        const dead = state?.enemies.find((en) => en.id === e.enemyId);
+        const colors: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite };
+        this.spawnKillParticles(e.x, e.y, colors[dead?.kind ?? ""] ?? 0xff3b30);
+        // Kill streaks: kills chained within 2.5s escalate the callout.
+        if (now - this.lastKillAt > 2500) this.streak = 0;
+        this.lastKillAt = now;
+        this.streak++;
+        const callout: Record<number, string> = { 5: "STREAK ×5!", 10: "RAMPAGE ×10!", 20: "MASSACRE ×20!", 35: "UNSTOPPABLE ×35!", 50: "GODLIKE ×50!" };
+        const label = callout[this.streak];
+        const p0 = state?.players[0];
+        if (label && p0) this.spawnFloater(p0.x, p0.y - 64, label, 34, 0xffd60a, 1.1);
+      }
+      if (e.type === "HIT_ENEMY" && state) {
+        const en = state.enemies.find((o) => o.id === e.enemyId);
+        if (en) this.spawnFloater(en.x + (Math.random() * 22 - 11), en.y - en.radius - 8, String(Math.round(e.damage)), 21, 0xffffff, 0.55);
       }
       if (e.type === "PLAYER_HURT") this.camera.addTrauma(0.45);
       if (e.type === "PLAYER_DASH") this.camera.addTrauma(0.12);
@@ -262,6 +310,26 @@ export class Renderer {
     }
     // Dash ghost trail (render-side history)
     for (const p of state.players) if (p.iframeTicks > 0 && p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, ttl: 0.25, pid: p.id });
+    // Juice updates: floating damage/streak text rises and fades; kill
+    // particles drift, decelerate and fade on the fx layer.
+    for (const f of this.floaters) {
+      if (f.ttl <= 0) { f.t.visible = false; continue; }
+      f.ttl -= dtSeconds;
+      f.t.position.y += f.vy * dtSeconds;
+      f.vy *= 0.92;
+      const k = Math.max(0, f.ttl / f.max);
+      f.t.alpha = Math.min(1, k * 2.2);
+      const pop = 1 + 0.35 * Math.max(0, (f.ttl - (f.max - 0.09)) / 0.09);
+      f.t.scale.set(pop);
+    }
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const pt = this.particles[i]; if (!pt) continue;
+      pt.ttl -= dtSeconds;
+      if (pt.ttl <= 0) { this.particles.splice(i, 1); continue; }
+      pt.x += pt.vx * dtSeconds; pt.y += pt.vy * dtSeconds;
+      pt.vx *= 0.88; pt.vy = pt.vy * 0.88 + 130 * dtSeconds;
+      this.fx.circle(pt.x, pt.y, pt.size * (pt.ttl / pt.max)).fill({ color: pt.color, alpha: Math.min(1, (pt.ttl / pt.max) * 1.6) });
+    }
     if (this.debugOverlay) this.drawDebug(state);
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const gh = this.ghosts[i]; if (!gh) continue; gh.ttl -= dtSeconds;

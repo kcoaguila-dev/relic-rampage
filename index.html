@@ -151,6 +151,11 @@
 <button id="btn-continue-title" class="title-btn" style="display:none">▶ CONTINUE CHECKPOINT</button>
 <div class="title-hint">[A/D] NAVIGATE &nbsp;·&nbsp; [SPACE] CONFIRM — SOLO RUN &nbsp;·&nbsp; SETTINGS LIVE IN THE PAUSE MENU [ESC]</div>
 </div>
+<div id="vignette" style="position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,rgba(255,30,40,.55) 100%)"></div>
+<div id="banner" style="position:fixed;left:0;right:0;top:20%;z-index:6;text-align:center;pointer-events:none;opacity:0;transition:opacity .35s">
+<div id="banner-main" style="font-weight:800;font-size:clamp(22px,4vw,38px);letter-spacing:.14em;text-shadow:0 3px 0 rgba(0,0,0,.6)"></div>
+<div id="banner-sub" style="font-weight:800;font-size:clamp(12px,2vw,17px);letter-spacing:.3em;color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.6);margin-top:4px"></div>
+</div>
 <div id="syspill" style="position:fixed;right:12px;top:150px;z-index:9;display:flex;gap:6px"><button id="btn-pause-pill" class="chibi-btn">⏸ [Esc] Pause</button><button id="btn-mute-pill" class="chibi-btn">🔊 Sound on</button></div>
 <div id="hud"><b>🔮 HEX &amp; HOLLOWPOINT</b> — loading…<br/><span id="debug-stats">tick 0 · fps 0</span></div>
 <script type="module" src="/src/main.ts"></script>

@@ -254,7 +254,7 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
         if (e.shieldHp > 0) { const absorbed = Math.min(e.shieldHp, dmg); e.shieldHp -= absorbed; dmg -= absorbed; }
         e.hp -= dmg; e.hitFlashTicks = 4;
         const spd = Math.hypot(pr.vx, pr.vy) || 1;
-        if (e.kind !== "totem" && e.kind !== "brute" && e.kind !== "boss") { e.x += (pr.vx / spd) * 6; e.y += (pr.vy / spd) * 6; clampEnemyToArena(e); }
+        if (e.kind !== "totem" && e.kind !== "brute" && e.kind !== "boss") { const shove = Math.min(15, 5 + pr.damage * 0.18); e.x += (pr.vx / spd) * shove; e.y += (pr.vy / spd) * shove; clampEnemyToArena(e); }
         events.push({ type: "HIT_ENEMY", enemyId: e.id, damage: pr.damage });
         // Fate of Chain: every 4th hit arcs to 2 nearby enemies (and marks them)
         if (owner) {
