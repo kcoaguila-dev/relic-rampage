@@ -239,6 +239,23 @@ async function boot(): Promise<void> {
     enableTouchMode: () => { input.touchMode = true; },
     playerCount,
   };
+  // Number-key shortcuts for the modal cards (mockup badges 1/2/3): Fate
+  // Temple offers, portal choices, and the victory pair.
+  window.addEventListener("keydown", (e) => {
+    if (!["Digit1", "Digit2", "Digit3"].includes(e.code)) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    const n = Number(e.code.slice(-1)) - 1;
+    if (state.phase === "fate_temple") {
+      const f = state.fateOffers[n];
+      if (f) { if (online?.session) online.choose({ cmd: "fate", value: f }); else window.__GAME_DEBUG__?.chooseFate(f); lastModalPhase = ""; }
+    } else if (state.phase === "portal_choice") {
+      const c = (["next", "fate", "vault"] as const)[n];
+      if (c) { if (online?.session) online.choose({ cmd: "portal", value: c }); else window.__GAME_DEBUG__?.choosePortal(c); lastModalPhase = ""; }
+    } else if (state.phase === "victory" && !state.gameOver) {
+      if (n === 0) { if (!online?.session) window.__GAME_DEBUG__?.continueEndless(); lastModalPhase = ""; }
+      else if (n === 1) { if (!online?.session) endRun(state); lastModalPhase = ""; }
+    }
+  });
   let acc = 0, last = performance.now(), fps = 0, frames = 0, fpsTimer = 0;
   const loop = (now: number): void => {
     const elapsed = Math.min(0.25, (now - last) / 1000); last = now; frames++; fpsTimer += elapsed;
@@ -281,6 +298,8 @@ async function boot(): Promise<void> {
         continueEndless: () => { if (!online?.session) window.__GAME_DEBUG__?.continueEndless(); lastModalPhase = ""; },
         endRun: () => { if (!online?.session) endRun(state); lastModalPhase = ""; },
         hasCheckpoint: state.lastSnapshot !== null || loadCheckpoint() !== null,
+        retryCheckpoint: () => { const snap = state.lastSnapshot ?? loadCheckpoint(); if (snap) { state = restoreFromSnapshot(snap); } lastModalPhase = ""; },
+        newRun: () => { if (!online?.session) { state = createWorld(seed, state.players.length); } lastModalPhase = ""; },
       });
     }
     requestAnimationFrame(loop);

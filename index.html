@@ -64,6 +64,22 @@
 #modal button:hover{border-color:var(--cyan);transform:translateY(-1px) scale(1.01);box-shadow:0 5px 0 rgba(0,0,0,.5),0 0 12px rgba(0,229,255,.4)}
 #modal button:active{transform:translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.5)}
 #modal button small{font-weight:500;opacity:.85}
+#modal .card.wide{max-width:780px}
+#modal .sign{background:linear-gradient(180deg,#2c2f3a,#191c26);border:3px solid var(--ink);outline:2px solid #8a6d2f;color:var(--gold);font-weight:800;text-align:center;padding:9px 22px;border-radius:10px;letter-spacing:.12em;font-size:19px;align-self:center;box-shadow:0 4px 0 rgba(0,0,0,.5)}
+#modal .fate-grid{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+#modal button.fate-card{display:flex;flex-direction:column;align-items:center;gap:8px;width:218px;padding:18px 14px 14px;text-align:center}
+#modal button.fate-card:hover{border-color:var(--cyan);box-shadow:0 5px 0 rgba(0,0,0,.5),0 0 18px rgba(0,229,255,.4)}
+.fate-frame{display:inline-block;border:3px solid var(--gold);border-radius:12px;background:#141021;padding:7px;line-height:0}
+.fate-name{font-size:17px;font-weight:800;color:var(--gold);letter-spacing:.06em}
+.fate-short{font-size:12.5px;font-weight:800;line-height:1.55}
+.fate-long{font-size:11px;font-weight:500;opacity:.72;line-height:1.45}
+.fate-num{display:inline-block;background:#2c2f3a;border:2px solid var(--gold);color:var(--gold);border-radius:8px;padding:1px 10px;font-weight:800;font-size:13px}
+#modal .runend{display:flex;gap:20px;align-items:center;justify-content:center;flex-wrap:wrap}
+.runend-portrait{border:3px solid var(--gold);border-radius:14px;background:#141021;padding:6px;line-height:0;box-shadow:0 4px 0 rgba(0,0,0,.5)}
+.runend-stats{font-size:16.5px;font-weight:800;line-height:1.6;letter-spacing:.04em;text-align:left}
+.runend-stats .lbl{color:var(--gold)}
+.runend-btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+#modal button.primary{border-color:var(--gold);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 14px rgba(255,214,10,.35)}
 </style>
 </div>
 <div id="pause" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(8,5,18,.66);z-index:11">

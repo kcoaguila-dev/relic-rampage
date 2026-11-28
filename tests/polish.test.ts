@@ -75,12 +75,12 @@ describe("Phase 6 polish", () => {
     s.gameOver = true;
     renderModal(el as unknown as HTMLElement, s, actions);
     expect(el.innerHTML).toContain("RUN COMPLETE");
-    expect(el.innerHTML).not.toContain("RUN OVER");
-    // A plain death still reads RUN OVER.
+    expect(el.innerHTML).not.toContain("RUN ENDED");
+    // A plain death reads RUN ENDED (mockup copy).
     const d = createWorld(63, 1);
     d.gameOver = true;
     renderModal(el as unknown as HTMLElement, d, actions);
-    expect(el.innerHTML).toContain("RUN OVER");
+    expect(el.innerHTML).toContain("RUN ENDED");
   });
   it("HUD never throws on out-of-range bars (regression: Greed battery 140 crashed the loop, repeat(-4))", () => {
     const s = createWorld(64, 1);

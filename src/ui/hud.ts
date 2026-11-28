@@ -17,6 +17,20 @@ export function dashPips(charges: number): string {
   return "●".repeat(c) + "○".repeat(2 - c);
 }
 
+/** Peak multiplier tier per run, tracked render-side (the HUD renders every
+ *  frame, so it sees every tier change). The sim state stays untouched —
+ *  a WeakMap keyed by the world object resets naturally on a new run. */
+const peakByWorld = new WeakMap<WorldState, number>();
+export function peakMultiplierOf(state: WorldState): number {
+  return peakByWorld.get(state) ?? state.shared.multiplierTier;
+}
+
+/** Score in the mockup format: zero-padded to 6 with thousands commas. */
+export function fmtScore(n: number): string {
+  const s = String(Math.max(0, Math.floor(n))).padStart(6, "0");
+  return s.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
 const PANEL = "background:var(--panel);border:2px solid var(--line);border-radius:16px;box-shadow:0 4px 0 rgba(0,0,0,.45);padding:8px 12px";
 const BAR_OUTER = "display:inline-block;background:#2a0a1c;border:2px solid #0b0d14;border-radius:999px;vertical-align:middle;overflow:hidden";
 
@@ -48,6 +62,7 @@ function barDiv(frac: number, width: number, height: number, gradient: string): 
  *  act sign in the centre, multiplier / score / loot on the right. */
 export function renderHud(el: HTMLElement, state: WorldState, fps: number): void {
   const p = state.players[0]; if (!p) return;
+  if (state.shared.multiplierTier > (peakByWorld.get(state) ?? 0)) peakByWorld.set(state, state.shared.multiplierTier);
   const boss = state.enemies.find((e) => e.kind === "boss" && e.hp > 0);
   const weaponLabel = p.tempWeaponId ? `${TEMP_WEAPONS[p.tempWeaponId]?.name ?? p.tempWeaponId}` : `Rifle T${p.baseWeaponTier}`;
   const batteryFrac = p.tempWeaponId ? p.tempWeaponBattery / ((TEMP_WEAPONS[p.tempWeaponId]?.batteryMax ?? 100) * (p.fates.includes("greed") ? 1.4 : 1)) : 1;
@@ -67,7 +82,7 @@ export function renderHud(el: HTMLElement, state: WorldState, fps: number): void
 
   const right = `<div style="${PANEL};text-align:right;line-height:1.45">` +
     `<div><span style="font-size:26px;font-weight:800;color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.6)">${state.shared.multiplierTier}x</span> ${barDiv(state.shared.multiplierProgress, 110, 11, "linear-gradient(90deg,#ffd60a,#ff5d8f)")}</div>` +
-    `<div style="font-size:17px;font-weight:800;letter-spacing:.14em">${String(Math.floor(state.shared.score)).padStart(6, "0")}</div>` +
+    `<div style="font-size:17px;font-weight:800;letter-spacing:.14em">${fmtScore(state.shared.score)}</div>` +
     `<div style="font-size:13px">${spriteImg("gem", 17)} ×${state.shared.gems} &nbsp; ${spriteImg("key", 17)} ×${state.shared.keys}</div>` +
     (p.fates.length ? `<div>${p.fates.map((f) => `${fateIconImg(f, 19)}`).join(" ")}</div>` : "") +
     (boss ? `<div><span style="color:#ff5d8f;font-weight:800;font-size:12px">👹 BOSS</span> ${barDiv((boss.hp + boss.shieldHp) / boss.maxHp, 170, 11, "linear-gradient(90deg,#ff5d8f,#bf5af2)")} <span style="font-size:12px">${Math.ceil(boss.hp + boss.shieldHp)}</span></div>` : "") +

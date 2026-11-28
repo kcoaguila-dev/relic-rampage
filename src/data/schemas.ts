@@ -39,6 +39,6 @@ export const EnemyDefSchema = z.object({
 export const EnemyTableSchema = z.record(z.string(), EnemyDefSchema);
 export const FateDefSchema = z.object({
   id: z.enum(["ricochet", "phase", "chain", "greed", "vanguard", "detonation"]),
-  name: z.string().min(1), icon: z.string().min(1), description: z.string().min(1),
+  name: z.string().min(1), icon: z.string().min(1), description: z.string().min(1), short: z.string().min(1),
 });
 export const FateTableSchema = z.record(z.string(), FateDefSchema);
