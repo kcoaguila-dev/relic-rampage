@@ -18,3 +18,47 @@ describe("floating stick math", () => {
     expect(v.x).toBeCloseTo(0.41, 1);
   });
 });
+
+import { InputManager } from "../src/input/inputManager.js";
+import { createWorld } from "../src/sim/step.js";
+
+function fakePad(moveX = 0, moveY = 0): Gamepad {
+  return { axes: [moveX, moveY, 0, 0], buttons: Array.from({ length: 8 }, () => ({ pressed: false, value: 0 })) } as unknown as Gamepad;
+}
+const s2w = (x: number, y: number): [number, number] => [x, y];
+
+describe("KBM / gamepad assignment", () => {
+  it("1P: active KBM is never overwritten by a connected gamepad", () => {
+    const im = new InputManager();
+    im.padsOverride = [fakePad(-1, 0)]; // pad pushing LEFT
+    im.pressKey("d", true); // KBM pushing RIGHT
+    const s = createWorld(1, 1);
+    const f = im.poll(s, s2w);
+    expect(f.players[0]?.moveX).toBe(1); // KBM wins
+  });
+  it("1P: idle KBM falls back to gamepad 1", () => {
+    const im = new InputManager();
+    im.padsOverride = [fakePad(-1, 0)];
+    const s = createWorld(1, 1);
+    const f = im.poll(s, s2w);
+    expect(f.players[0]?.moveX).toBe(-1);
+  });
+  it("co-op: pads map strictly to P2-P4 and never drive P1", () => {
+    const im = new InputManager();
+    im.padsOverride = [fakePad(1, 0), fakePad(0, 1), fakePad(-1, 0)];
+    const s = createWorld(1, 3);
+    const f = im.poll(s, s2w);
+    expect(f.players[0]?.moveX).toBe(0); // P1 KBM idle, pad 1 must NOT leak in
+    expect(f.players[1]?.moveX).toBe(1); // P2 <- pads[0]
+    expect(f.players[2]?.moveY).toBe(1); // P3 <- pads[1]
+  });
+  it("clearTransient releases stuck keys and mouse (alt-tab safety)", () => {
+    const im = new InputManager();
+    im.pressKey("w", true); im.mouseDown = true;
+    im.clearTransient();
+    const s = createWorld(1, 1);
+    const f = im.poll(s, s2w);
+    expect(f.players[0]?.moveY).toBe(0);
+    expect(f.players[0]?.fire).toBe(false);
+  });
+});

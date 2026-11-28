@@ -1,20 +1,38 @@
 // Zero-dependency procedural Web Audio SFX. Render-side only; driven by SimEvent[].
 import type { SimEvent } from "../sim/types.js";
 
+const MAX_VOICES_PER_TICK = 6;
+const TYPE_COOLDOWN_MS = 35;
+
 export class Synth {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private muted = false;
+  private volume = 1;
+  private voicesThisTick = 0;
+  private readonly lastTypeAt = new Map<string, number>();
+  /** Mute/volume API (wired to the settings panel). Volume is 0..1 relative. */
+  setMuted(muted: boolean): void { this.muted = muted; this.applyGain(); }
+  setVolume(v: number): void { this.volume = Math.max(0, Math.min(1, v)); this.applyGain(); }
+  private applyGain(): void { if (this.master) this.master.gain.value = this.muted ? 0 : 0.18 * this.volume; }
+  private typeReady(type: string): boolean {
+    const now = performance.now();
+    if (now - (this.lastTypeAt.get(type) ?? -Infinity) < TYPE_COOLDOWN_MS) return false;
+    this.lastTypeAt.set(type, now); return true;
+  }
+  private voiceAvailable(): boolean { if (this.voicesThisTick >= MAX_VOICES_PER_TICK) return false; this.voicesThisTick++; return true; }
   private ensure(): AudioContext | null {
     if (typeof window === "undefined") return null;
     if (!this.ctx) {
       const AC = window.AudioContext; if (!AC) return null;
-      this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = 0.18;
+      this.ctx = new AC(); this.master = this.ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.18 * this.volume;
       this.master.connect(this.ctx.destination);
     }
     if (this.ctx.state === "suspended") void this.ctx.resume();
     return this.ctx;
   }
   private blip(freq: number, dur: number, type: OscillatorType, vol = 1, slideTo?: number): void {
+    if (this.muted || !this.voiceAvailable()) return;
     const ctx = this.ensure(); if (!ctx || !this.master) return;
     const o = ctx.createOscillator(); const g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, ctx.currentTime);
@@ -23,15 +41,19 @@ export class Synth {
     o.connect(g); g.connect(this.master); o.start(); o.stop(ctx.currentTime + dur);
   }
   private noise(dur: number, vol = 1): void {
+    if (this.muted || !this.voiceAvailable()) return;
     const ctx = this.ensure(); if (!ctx || !this.master) return;
     const len = Math.floor(ctx.sampleRate * dur); const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0); for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
     const src = ctx.createBufferSource(); src.buffer = buf;
     const g = ctx.createGain(); g.gain.value = vol; src.connect(g); g.connect(this.master); src.start();
   }
-  shoot(): void { this.blip(880, 0.06, "square", 0.25, 220); }
+  shoot(): void { this.voicesThisTick = 0; if (this.typeReady("SHOOT")) this.blip(880, 0.06, "square", 0.25, 220); }
   handle(events: readonly SimEvent[], multiplierTier: number): void {
+    this.voicesThisTick = 0;
+    if (this.muted) return;
     for (const e of events) {
+      if (!this.typeReady(e.type)) continue;
       switch (e.type) {
         case "HIT_ENEMY": this.blip(320, 0.04, "triangle", 0.4); break;
         case "ENEMY_KILLED": this.noise(0.18, 0.7); this.blip(160, 0.2, "sawtooth", 0.4, 40); break;

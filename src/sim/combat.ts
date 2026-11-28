@@ -1,4 +1,4 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, FIXED_DT, type EnemyState, type InputFrame, type PlayerState, type SimEvent, type WorldState } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, FIXED_DT, type EnemyState, type InputFrame, type PlayerState, type SimEvent, type WorldState, PLAYER_RADIUS, PROJECTILE_RADIUS } from "./types.js";
 import { SpatialHash, type HashEntity } from "./spatialHash.js";
 import { flowDirection, resolveObstacleCollision } from "./flowField.js";
 import { baseWeaponStats, TEMP_WEAPONS, type WeaponStats } from "../data/weapons.js";
@@ -21,12 +21,10 @@ export const SPIT_COOLDOWN_TICKS = 150;
 export const SPIT_RANGE = 580;
 export const TOTEM_SPAWN_TICKS = 180;
 
-const hash = new SpatialHash(64);
 export function clampEnemyToArena(e: EnemyState): void {
   e.x = Math.min(ARENA_WIDTH - e.radius, Math.max(e.radius, e.x));
   e.y = Math.min(ARENA_HEIGHT - e.radius, Math.max(e.radius, e.y));
 }
-const scratch: HashEntity[] = [];
 
 // ---------------- spawning ----------------
 export function spawnEnemy(state: WorldState, kind: string, x: number, y: number): EnemyState {
@@ -142,7 +140,19 @@ function pointHitsCover(state: WorldState, x: number, y: number): number {
   return -1;
 }
 
+// Per-world scratch (spatial hash + query buffer), held in a WeakMap so it is never
+// serialized into snapshots and never shared between distinct WorldState instances,
+// even when worlds are stepped interleaved. Reused across ticks to avoid per-tick allocation.
+interface CombatScratch { hash: SpatialHash; scratch: HashEntity[] }
+const scratchByWorld = new WeakMap<WorldState, CombatScratch>();
+function combatScratch(state: WorldState): CombatScratch {
+  let s = scratchByWorld.get(state);
+  if (!s) { s = { hash: new SpatialHash(64), scratch: [] }; scratchByWorld.set(state, s); }
+  return s;
+}
+
 export function stepCombat(state: WorldState, events: SimEvent[]): void {
+  const { hash, scratch } = combatScratch(state);
   hash.rebuild(state.enemies.filter((e) => e.hp > 0));
   for (const pr of state.projectiles) {
     if (pr.lifeTicks <= 0) continue;
@@ -188,7 +198,7 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
       const e = state.enemies.find((en) => en.id === h.id);
       if (!e || e.hp <= 0) continue;
       const d = Math.hypot(e.x - pr.x, e.y - pr.y);
-      if (d <= e.radius + 5) {
+      if (d <= e.radius + PROJECTILE_RADIUS) {
         if ((pr.pierce || pr.bouncesLeft >= 0) && pr.hitEnemyIds.includes(e.id) && pr.pierce) continue;
         if (pr.bouncesLeft > 0 && pr.hitEnemyIds.includes(e.id)) continue;
         const owner = state.players[pr.ownerId];
@@ -243,6 +253,7 @@ function nearestPlayer(state: WorldState, e: EnemyState): PlayerState | undefine
 }
 
 export function stepEnemies(state: WorldState, events: SimEvent[]): void {
+  const { hash, scratch } = combatScratch(state);
   const enrage = enrageSpeedMultiplier(state);
   hash.rebuild(state.enemies);
   for (const e of state.enemies) {
@@ -287,7 +298,7 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
       for (const p of state.players) {
         if (p.downed) continue;
         const d = Math.hypot(p.x - e.x, p.y - e.y);
-        if (d <= e.radius + 20 && e.attackCooldownTicks === 0) {
+        if (d <= e.radius + PLAYER_RADIUS && e.attackCooldownTicks === 0) {
           e.attackCooldownTicks = 40;
           if (p.iframeTicks <= 0) { p.hp = Math.max(0, p.hp - e.contactDamage); p.iframeTicks = Math.max(p.iframeTicks, 30); events.push({ type: "PLAYER_HURT", playerId: p.id }); }
         }
@@ -345,7 +356,7 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
     for (const p of state.players) {
       if (p.downed) continue;
       const d = Math.hypot(p.x - e.x, p.y - e.y);
-      if (e.contactDamage > 0 && d <= e.radius + 20 && e.attackCooldownTicks === 0) {
+      if (e.contactDamage > 0 && d <= e.radius + PLAYER_RADIUS && e.attackCooldownTicks === 0) {
         e.attackCooldownTicks = 30;
         if (p.iframeTicks > 0) continue;
         p.hp = Math.max(0, p.hp - e.contactDamage); p.iframeTicks = Math.max(p.iframeTicks, 30);

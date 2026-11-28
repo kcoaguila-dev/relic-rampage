@@ -1,4 +1,4 @@
-import { FIXED_DT, type FateId, type SimEvent, type WorldState } from "./types.js";
+import { type FateId, type SimEvent, type WorldState } from "./types.js";
 import { FATE_IDS } from "../data/fates.js";
 import type { Rng } from "./rng.js";
 
@@ -56,5 +56,4 @@ export function stepVanguard(state: WorldState, _events: SimEvent[]): void {
       }
     }
   }
-  void FIXED_DT;
 }

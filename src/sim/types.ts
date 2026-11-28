@@ -1,6 +1,8 @@
 import type { RngState } from "./rng.js";
 
 export const FIXED_DT = 1 / 60;
+export const PLAYER_RADIUS = 20;
+export const PROJECTILE_RADIUS = 5;
 export const ARENA_WIDTH = 1920;
 export const ARENA_HEIGHT = 1080;
 export const TILE_SIZE = 48;

@@ -50,19 +50,23 @@ async function boot(): Promise<void> {
   let lastModalPhase = "";
   // Settings: screen-shake slider + colorblind palette, persisted; F3 toggles the debug overlay
   const settingsKey = "relic-rampage.settings.v1";
-  const settings = (() => { try { return JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as { shake?: number; colorblind?: boolean }; } catch { return {}; } })();
+  const settings = (() => { try { return JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as { shake?: number; colorblind?: boolean; muted?: boolean }; } catch { return {}; } })();
   const shakeInput = document.getElementById("set-shake") as HTMLInputElement | null;
   const cbInput = document.getElementById("set-colorblind") as HTMLInputElement | null;
+  const muteInput = document.getElementById("set-mute") as HTMLInputElement | null;
   const applySettings = (): void => {
     const shake = Math.min(100, Math.max(0, Number(shakeInput?.value ?? settings.shake ?? 100)));
     renderer.camera.shakeScale = shake / 100;
     applyPalette(cbInput?.checked ?? settings.colorblind ? "colorblind" : "default");
-    try { localStorage.setItem(settingsKey, JSON.stringify({ shake, colorblind: cbInput?.checked ?? false })); } catch { /* noop */ }
+    synth.setMuted(muteInput?.checked ?? settings.muted ?? false);
+    try { localStorage.setItem(settingsKey, JSON.stringify({ shake, colorblind: cbInput?.checked ?? false, muted: muteInput?.checked ?? false })); } catch { /* noop */ }
   };
   if (shakeInput) shakeInput.value = String(settings.shake ?? 100);
   if (cbInput) cbInput.checked = settings.colorblind ?? false;
+  if (muteInput) muteInput.checked = settings.muted ?? false;
   shakeInput?.addEventListener("input", applySettings);
   cbInput?.addEventListener("change", applySettings);
+  muteInput?.addEventListener("change", applySettings);
   applySettings();
   window.addEventListener("keydown", (e) => { if (e.key === "F3") { e.preventDefault(); renderer.debugOverlay = !renderer.debugOverlay; } });
   // Save bar wiring

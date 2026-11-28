@@ -12,6 +12,12 @@ export function stickVector(dx: number, dy: number, radius = 55, deadzone = 0.15
 
 export class InputManager {
   private readonly keys = new Set<string>();
+  /** Test seam: when set, poll() uses these pads instead of navigator.getGamepads(). */
+  padsOverride: readonly (Gamepad | null)[] | null = null;
+  /** Programmatic key state (used by attach() listeners and by tests). */
+  pressKey(key: string, down: boolean): void { if (down) this.keys.add(key); else this.keys.delete(key); }
+  /** Alt-tab / tab-hide safety: never leave movement or fire stuck on. */
+  clearTransient(): void { this.keys.clear(); this.mouseDown = false; this.stickPointerId = null; this.stickOrigin = null; this.stickCurrent = null; this.stickVec = { x: 0, y: 0 }; }
   mouseX = 0; mouseY = 0; mouseDown = false;
   // Touch (phone) scheme: single floating stick + auto-aim/auto-fire, DASH/NUKE buttons.
   touchMode = false;
@@ -23,8 +29,10 @@ export class InputManager {
   queueDash(): void { this.dashQueued = true; }
   queueNuke(): void { this.nukeQueued = true; }
   attach(): void {
-    window.addEventListener("keydown", (e) => { this.keys.add(e.key.toLowerCase()); if (e.key === " ") e.preventDefault(); });
-    window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
+    window.addEventListener("keydown", (e) => { this.pressKey(e.key.toLowerCase(), true); if (e.key === " ") e.preventDefault(); });
+    window.addEventListener("keyup", (e) => this.pressKey(e.key.toLowerCase(), false));
+    window.addEventListener("blur", () => this.clearTransient());
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.clearTransient(); });
     window.addEventListener("mousemove", (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; });
     window.addEventListener("mousedown", () => { this.mouseDown = true; });
     window.addEventListener("mouseup", () => { this.mouseDown = false; });
@@ -67,7 +75,7 @@ export class InputManager {
    *  Players 2-4: gamepads 1-3 (plan: Keyboard+Mouse + up to 3 Gamepads). */
   poll(state: WorldState, screenToWorld: (sx: number, sy: number) => [number, number]): InputFrame {
     const frame = emptyInputFrame(state.tick, state.players.length);
-    const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
+    const pads: readonly (Gamepad | null)[] = this.padsOverride ?? (typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : []);
     const p0 = frame.players[0]; const player0 = state.players[0];
     if (p0 && player0 && this.touchMode) {
       // Phone scheme: stick moves, nearest enemy is auto-aimed and auto-fired (VS pattern).
@@ -88,8 +96,11 @@ export class InputManager {
       p0.nuke = this.keys.has("q");
       p0.interact = this.keys.has("e");
       const kbmActive = p0.moveX !== 0 || p0.moveY !== 0 || p0.fire || p0.dash;
-      if (!kbmActive) this.padInto(p0, pads[0]);
-      else if (pads[0] && state.players.length === 1) this.padInto(p0, pads[0]);
+      // 1P only: KBM wins while active; the pad is a fallback for an idle KBM.
+      // (Previously padInto ran even when KBM was active in 1P and overwrote it with
+      // centred-stick zeroes whenever a gamepad was merely connected.)
+      // Co-op: P1 is KBM-only — pads[0..2] belong strictly to P2-P4 below.
+      if (!kbmActive && state.players.length === 1) this.padInto(p0, pads[0]);
     }
     for (let i = 1; i < frame.players.length; i++) {
       const out = frame.players[i]; if (out) this.padInto(out, pads[i - 1]);
