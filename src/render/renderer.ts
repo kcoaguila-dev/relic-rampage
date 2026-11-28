@@ -3,7 +3,7 @@ import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE,
 import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
 import { PALETTE, isColorblindActive } from "./palette.js";
 import { Camera } from "./camera.js";
-import { getSpriteTexture, loadSprites, playerKeyFor, spriteKeyForEnemy, spriteKeyForPickup, weaponKeyFor, type SpriteKey } from "./sprites.js";
+import { getSpriteTexture, loadSprites, playerKeyFor, spriteKeyForEnemy, spriteKeyForPickup, type SpriteKey } from "./sprites.js";
 import { DecalBuffer } from "./decals.js";
 
 interface Ghost { x: number; y: number; ttl: number; pid: number; }
@@ -34,6 +34,11 @@ export class Renderer {
    *  has no player hitFlash field and doesn't need one for a cosmetic. */
   private readonly playerPrevHp = new Map<number, number>();
   private readonly playerFlash = new Map<number, number>();
+  /** Facing flip per player (bug fix 2): the hero PNGs have their firearm
+   *  baked in, facing LEFT, so +1 = native (aiming left), -1 = mirrored
+   *  (aiming right). Hysteresis on the aim cosine keeps near-vertical aim
+   *  from flickering the sprite. */
+  private readonly playerFlip = new Map<number, number>();
   private floorTile: TilingSprite | null = null;
   private lastArenaKey = "";
   scale = 1; offsetX = 0; offsetY = 0;
@@ -172,6 +177,12 @@ export class Renderer {
     if (floorTex) {
       if (!this.floorTile) {
         this.floorTile = new TilingSprite({ texture: floorTex, width: ARENA_WIDTH, height: ARENA_HEIGHT });
+        // Calm floor (bug fix 3): 2x tiles, heavily dimmed and cooled over
+        // the #13161F canvas background, so speckles never fight enemies,
+        // decals or bullets for attention.
+        this.floorTile.tileScale.set(2, 2);
+        this.floorTile.alpha = 0.28;
+        this.floorTile.tint = 0x6b7494;
         this.world.addChildAt(this.floorTile, 0);
       }
       this.floorTile.visible = true;
@@ -186,6 +197,10 @@ export class Renderer {
     for (const o of state.obstacles) {
       const alpha = o.destructible ? 0.45 + 0.55 * (o.hp / Math.max(1, o.maxHp)) : 1;
       g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? PALETTE.cover : PALETTE.wall, alpha });
+      // Pixel-art frame (bug fix 3): crisp dark-ink border + a subtle top
+      // highlight, so walls read as dressed stone instead of flat rectangles.
+      g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.9 });
+      g.rect(o.x + 2, o.y + 2, Math.max(0, o.w - 4), 3).fill({ color: 0xffffff, alpha: 0.10 });
     }
     g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({ width: 4, color: PALETTE.wall });
     this.drawDecals(g);
@@ -209,7 +224,8 @@ export class Renderer {
       const ghTex = getSpriteTexture(playerKeyFor(gh.pid));
       if (ghTex) {
         const s = this.acquire(playerKeyFor(gh.pid), ghTex);
-        s.position.set(gh.x, gh.y); s.width = 64; s.height = 64; s.alpha = a; s.tint = PALETTE.player;
+        s.position.set(gh.x, gh.y); s.width = 72; s.height = 72; s.alpha = a; s.tint = PALETTE.player;
+        s.scale.x = Math.abs(s.scale.x) * (this.playerFlip.get(gh.pid) ?? 1);
       } else {
         g.circle(gh.x, gh.y, 20).fill({ color: PALETTE.player, alpha: a });
       }
@@ -271,7 +287,8 @@ export class Renderer {
       if (p.downed) {
         if (playerTex) {
           const s = this.acquire(playerKeyFor(p.id), playerTex);
-          s.position.set(p.x, p.y); s.width = 64; s.height = 64; s.alpha = 0.7; s.tint = PALETTE.downed;
+          s.position.set(p.x, p.y); s.width = 72; s.height = 72; s.alpha = 0.7; s.tint = PALETTE.downed;
+          s.scale.x = Math.abs(s.scale.x) * (this.playerFlip.get(p.id) ?? 1);
         } else {
           g.circle(p.x, p.y, PLAYER_RADIUS).fill({ color: PALETTE.downed, alpha: 0.7 });
         }
@@ -286,23 +303,20 @@ export class Renderer {
         continue;
       }
       const aimLen = Math.hypot(p.aimX, p.aimY);
-      const aimAngle = aimLen > 0.001 ? Math.atan2(p.aimY, p.aimX) : 0;
       if (playerTex) {
-        // The chibi heroine is a front-facing sprite: she stays upright (with
-        // a gentle bob) and only her detached weapon tracks the aim — rotating
-        // a front-facing character to the aim angle reads as spinning, not aiming.
+        // The hero PNGs carry their firearm baked in (facing left), so there
+        // is NO detached weapon sprite in this branch — that was the
+        // double-gun bug. She stays upright with a gentle bob and flips
+        // horizontally to face the aim: mirrored when aiming right.
         const s = this.acquire(playerKeyFor(p.id), playerTex);
         const bob = Math.sin(state.tick / 7 + p.id * 2.1) * 1.6;
-        s.position.set(p.x, p.y + bob); s.width = 64; s.height = 64; s.rotation = 0;
+        s.position.set(p.x, p.y + bob); s.width = 72; s.height = 72; s.rotation = 0;
         s.tint = 0xffffff;
-        // Detached weapon sprite, riding ahead of the hero along the aim.
-        const wKey = weaponKeyFor(p.tempWeaponId);
-        const wTex = getSpriteTexture(wKey);
-        if (wTex && aimLen > 0.001) {
-          const w = this.acquire(wKey, wTex);
-          w.position.set(p.x + Math.cos(aimAngle) * 30, p.y + Math.sin(aimAngle) * 30);
-          w.width = 42; w.height = 21; w.rotation = aimAngle;
-        }
+        const cos = aimLen > 0.001 ? p.aimX / aimLen : 0;
+        let flip = this.playerFlip.get(p.id) ?? 1;
+        if (cos > 0.2) flip = -1; else if (cos < -0.2) flip = 1;
+        this.playerFlip.set(p.id, flip);
+        s.scale.x = Math.abs(s.scale.x) * flip;
       } else {
         g.circle(p.x, p.y, 20).fill(color);
         g.circle(p.x, p.y, 8).fill(PALETTE.playerCore);

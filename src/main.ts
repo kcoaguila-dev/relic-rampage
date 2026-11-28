@@ -98,6 +98,21 @@ async function boot(): Promise<void> {
     if (e.key === "Escape" || e.code === "KeyP") { e.preventDefault(); setPaused(!paused); }
   });
   document.getElementById("btn-resume")?.addEventListener("click", () => setPaused(false));
+  // Compact syspill under the top-right HUD panel (bug fix 4): Pause + Mute
+  // stay reachable during play; the full settings moved into the pause card.
+  document.getElementById("btn-pause-pill")?.addEventListener("click", () => setPaused(true));
+  const mutePill = document.getElementById("btn-mute-pill");
+  const syncMutePill = (): void => { if (mutePill) mutePill.textContent = (muteInput?.checked ?? false) ? "🔇 Muted" : "🔊 Sound on"; };
+  mutePill?.addEventListener("click", () => { muteInput?.click(); syncMutePill(); });
+  muteInput?.addEventListener("change", syncMutePill);
+  syncMutePill();
+  // Combat chrome cleanup (bug fix 4): the Online Co-op box (bottom-left)
+  // and the Checkpoint/Save bar (bottom-right) hide during active combat
+  // and come back for portal/temple/victory phases — and stay up in the
+  // online lobby, where the room controls are the whole point.
+  const onlineBarEl = document.getElementById("onlinebar");
+  const saveBarEl = document.getElementById("savebar");
+  let lastChromeHidden: boolean | null = null;
   // Save bar wiring
   const btnContinue = document.getElementById("btn-continue") as HTMLButtonElement | null;
   const btnExport = document.getElementById("btn-export") as HTMLButtonElement | null;
@@ -300,6 +315,11 @@ async function boot(): Promise<void> {
     }
     renderer.render(state, elapsed);
     syncTouchUi();
+    const hideChrome = state.phase === "combat" && !titleOpen && !(online && !online.session);
+    if (hideChrome !== lastChromeHidden) {
+      lastChromeHidden = hideChrome;
+      for (const el of [onlineBarEl, saveBarEl]) if (el) el.style.display = hideChrome ? "none" : "flex";
+    }
     bgm.update(
       bgmModeFor({ phase: state.phase, titleOpen, bossAlive: state.enemies.some((e) => e.kind === "boss" && e.hp > 0) }),
       state.shared.multiplierTier,
