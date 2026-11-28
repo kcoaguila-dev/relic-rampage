@@ -1,0 +1,180 @@
+# Online Co-op — Design (v1: deterministic lockstep)
+
+Status: DESIGN ONLY — no code written yet. Author: Muse, 2026-11-28. Decision owner: Kazuo.
+
+## 1. Summary
+
+Add 2-player online co-op to Relic Rampage using **deterministic lockstep**: every
+client runs the identical simulation locally; only player *inputs* travel the network.
+This works because the sim was built pure and deterministic from Phase 0:
+
+- `stepWorld(state, input)` (`src/sim/step.ts`) consumes one `InputFrame` per tick —
+  it does not care where an input came from.
+- All randomness flows from the seeded SFC32 PRNG in `WorldState.rngState`.
+- `hashWorld(state)` (`src/sim/step.ts`) fingerprints the whole world — free desync detection.
+- `toSnapshot` / `restoreFromSnapshot` (`src/sim/snapshot.ts`, `src/sim/progression.ts`)
+  already serialize/restore a full run (Zod-validated, FNV-checksummed) — free resync.
+
+**The sim (`src/sim/`, `src/data/`) requires zero changes.** All new code lives in a
+new `src/net/` layer, the relay server, and lobby UI in `index.html` / `src/main.ts`.
+
+Non-goals for v1: rollback netcode, 3–4 players online, matchmaking, voice/text chat,
+spectating, ranked anything. (Lockstep scales to 4P mechanically, but the session moves
+at the slowest player's pace; ship 2P first.)
+
+## 2. Roles and transport
+
+- **Relay server**: a dumb WebSocket forwarder. It never sees game state; it only
+  relays messages between the members of a room. Two hosting options, both ¥0:
+  - **Cloudflare Worker + Durable Object** (one object per room) — recommended: free
+    tier, no server to babysit, `wss://` included.
+  - A ~150-line Node `ws` server — simpler to reason about, but needs a host machine.
+- **Host**: the player who creates the room. Owns the seed, sends the `start`
+  message, and is the snapshot authority for resyncs. (Simulation-wise the host is
+  not special — lockstep is symmetric.)
+- **Guest**: joins with a room code, receives seed + build version, confirms ready.
+
+URL shape: `?room=ABCD` joins a room; lobby UI in-page (no router). The existing
+`?players=N` local co-op mode is untouched and remains the offline path.
+
+## 3. Session flow
+
+1. Host clicks "Create online room" → relay creates room, returns a 4-letter code.
+2. Host shares the link (`…/relic-rampage-single.html?room=ABCD`) or the code.
+3. Guest opens the link → joins room → both clients exchange `hello`:
+   `{ build: <git sha>, version: 1 }`. **Build mismatch = hard stop** with a clear
+   message (deterministic lockstep across different builds is meaningless).
+4. Host clicks Start → relay broadcasts `start { seed, tick0 }`. Both clients call
+   `createWorld(seed, 2)` — identical worlds, guaranteed by determinism tests.
+5. Lockstep loop (§4) runs until the run ends, someone leaves, or a fatal desync (§5).
+6. Disconnect mid-run: the remaining client pauses ("partner disconnected — waiting
+   30s"), the relay holds the room; on reconnect the guest resyncs from a host
+   snapshot (§5) and play resumes. After 30s the run ends to the summary screen.
+
+## 4. Lockstep protocol
+
+### 4.1 Input encoding
+
+`PlayerInput` is 4 floats + 4 booleans. On the wire, per player per tick (~14 bytes):
+
+```
+{ t: <tick>, mx: i8, my: i8, ax: i16, ay: i16, b: bitmask(fire|dash|nuke|interact) }
+```
+
+Move/aim axes are quantized to int8/int16 on send and dequantized on receipt.
+**Quantization is part of the protocol, not an approximation**: the local player's
+own input is quantized through the same encode/decode path before entering the sim,
+so every client feeds bit-identical inputs into `stepWorld`.
+
+### 4.2 Delay and scheduling
+
+- **Input delay D = 5 ticks (~83ms)** at start, adjustable 3–8 by measured RTT
+  (re-negotiated only at arena boundaries to keep both clients in agreement).
+- Each client samples its local input for tick `T + D` and broadcasts it immediately.
+- A client may step tick `T` only when it holds *both* players' inputs for `T`.
+  Otherwise it waits (render continues; sim stalls — the classic lockstep hitch).
+- Inputs are sent redundantly: each message carries the last 3 ticks of inputs, so a
+  single dropped packet self-heals without a retransmission round-trip. WebSocket is
+  TCP (ordered, reliable), so this is belt-and-braces for the relay hop only.
+- Stall policy: if a partner input is missing for > 250ms, show "waiting for
+  partner…" and freeze; if > 5s, treat as disconnect (§3.6).
+
+### 4.3 Synced commands (the one real refactor)
+
+Portal and Fate choices are currently applied immediately from UI callbacks in
+`main.ts` (`choosePortal` / `chooseFate` with `Rng.fromState(state.rngState)`).
+In lockstep, an out-of-band state mutation on one client is an instant desync.
+Therefore, in online mode:
+
+- Any player may click a portal/Fate option. The click becomes a **command message**
+  `{ cmd: "portal"|"fate", value, atTick }` broadcast to all clients.
+- All clients apply the command at the same sim boundary (immediately after stepping
+  tick `atTick`), using the existing `Rng.fromState(state.rngState)` pattern — the
+  RNG state is part of the world, so identical application is deterministic.
+- While `phase` is `portal_choice` / `fate_temple`, the sim is already paused by the
+  phase machine (no combat stepping), so command timing is forgiving: apply on
+  receipt, then hash-check (§5) before resuming combat.
+
+## 5. Desync detection and resync
+
+- Every 60 ticks (1s), each client broadcasts `hash { tick, hash: hashWorld(state) }`.
+- On mismatch: play freezes, host sends `snapshot { snap: toSnapshot(state) }`
+  (existing Zod + FNV validation on receipt — a corrupt snapshot fails closed),
+  guest calls `restoreFromSnapshot`, both resume from the snapshot's tick.
+  Snapshot cadence is low (only on mismatch), so its JSON size (~tens of KB) is fine.
+- Three mismatches within one run → session ends with "connection unstable" rather
+  than resync-looping forever.
+
+### 5.1 Known determinism risks (accepted, mitigated by §5)
+
+- **Cross-engine float drift**: `Math.sin` / `cos` / `hypot` precision is
+  implementation-defined; Chrome vs Firefox clients may diverge slowly over
+  thousands of ticks. Same-engine pairs are bit-stable in practice. The hash +
+  resync net makes drift a hitch, not a death. (A fixed-point rewrite of the sim
+  would eliminate this and is explicitly out of scope.)
+- **Version skew**: handled by the build handshake (§3.3).
+- The render/audio layers use `Math.random()` / wall-clock time (synth, particles)
+  — they never feed the sim, so they cannot cause desyncs. The 4 AI-debuggability
+  rules (sim purity) are preserved by construction: `src/net/` imports the sim,
+  never the reverse.
+
+## 6. Client structure
+
+```
+src/net/
+  protocol.ts   — message types, input encode/decode (quantization), Zod schemas
+  relay.ts      — WebSocket client: connect, reconnect, room join
+  session.ts    — lockstep state machine: input buffers, delay management,
+                  hash cadence, command queue, resync orchestration
+```
+
+`main.ts` changes: when `?room=` is present (or a room was created in the lobby),
+the fixed-timestep loop asks `session.ts` for the next `InputFrame` instead of
+`input.poll(...)` directly. `InputManager` is unchanged — `session` calls its
+`poll()` to obtain the local player's input, quantizes it, and merges it with the
+remote player's input for the tick being stepped. Touch and gamepad inputs flow
+through the same `poll()` path, so phone + online works with no extra code.
+
+Lobby UI: minimal DOM in `index.html` (Create room / Join with code / status line),
+styled like the existing settings panel. No framework, no new dependencies client-side.
+
+## 7. Relay sketch (Cloudflare option)
+
+- One Worker: `GET /room` (create, returns code), WebSocket upgrade per room code.
+- One Durable Object per room: holds the 2 sockets, forwards every message to the
+  other member, tracks presence for the 30s reconnect window.
+- No persistence, no game state, no accounts. Estimated ~200 lines total.
+
+## 8. Testing plan
+
+1. **Headless lockstep test** (Vitest): two `WorldState`s from one seed, fed by a
+   fake transport with artificial delay/reordering; assert identical `hashWorld`
+   after 10,000 ticks including portal/fate commands. This is the gate test —
+   it proves the protocol without any network.
+2. **Desync injection test**: corrupt one input on one side, assert the hash
+   check fires and the snapshot resync restores identical hashes.
+3. **Quantization test**: encode/decode round-trip is lossless for the quantized
+   domain; local and remote paths produce identical `PlayerInput`s.
+4. **Manual**: two browser windows (or browser + Kazuo's phone) on the real relay.
+
+## 9. Build order (each step independently shippable/testable)
+
+| Step | Work | Gate |
+|---|---|---|
+| N1 | `protocol.ts` + headless lockstep test with fake transport | Test 1–3 green, no UI |
+| N2 | Relay (Cloudflare Worker + DO) + `relay.ts` | Two local clients exchange inputs |
+| N3 | `session.ts` + `main.ts` integration + lobby UI | Full run playable in 2 windows |
+| N4 | Hash cadence, resync, disconnect/reconnect handling | Desync injection passes live |
+| N5 | Polish: ping display, delay auto-tune, error messages | Kazuo + a partner complete a run |
+
+Rough size: N1 ~300 lines + tests, N2 ~250, N3 ~350, N4 ~200, N5 ~100. The sim diff is zero lines.
+
+## 10. Decisions for Kazuo
+
+1. **Hosting**: Cloudflare Worker (recommended, ¥0, nothing to maintain) vs Node
+   server on a machine of yours.
+2. **Input delay**: fixed 5 ticks, or auto-tune 3–8 (recommended; slightly more code).
+3. **Who may choose at portals**: either player (recommended — first click wins,
+   broadcast as a command) vs host only.
+4. **Scope confirmation**: 2 players for v1 (recommended); 3–4P is a later step
+   that reuses everything but punishes the whole session for one bad connection.
