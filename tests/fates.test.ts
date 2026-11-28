@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createWorld, stepWorld } from "../src/sim/step.js";
+import { createWorld, hashWorld, stepWorld } from "../src/sim/step.js";
+import { choosePortal } from "../src/sim/progression.js";
+import { Rng } from "../src/sim/rng.js";
+import { toSnapshot } from "../src/sim/snapshot.js";
+import { restoreFromSnapshot } from "../src/sim/progression.js";
 import { spawnEnemy, grantTempWeapon } from "../src/sim/combat.js";
 import { grantFate } from "../src/sim/fates.js";
 import { dropPickup } from "../src/sim/economy.js";
@@ -98,5 +102,32 @@ describe("the 6 Fates", () => {
     const s = createWorld(57);
     expect(grantFate(s, 0, "chain", [])).toBe(true);
     expect(grantFate(s, 0, "chain", [])).toBe(false);
+  });
+});
+
+describe("hero starting Fates (createWorld)", () => {
+  it("grants each seat its starting Fate; omitted/null seats get none", () => {
+    const s = createWorld(777, 3, ["greed", null, "chain"]);
+    expect(s.players[0]?.fates).toEqual(["greed"]);
+    expect(s.players[1]?.fates).toEqual([]);
+    expect(s.players[2]?.fates).toEqual(["chain"]);
+    const plain = createWorld(777, 2);
+    expect(plain.players.every((p) => p.fates.length === 0)).toBe(true);
+  });
+  it("is deterministic (same seed + fates = same hash) and survives a snapshot round-trip", () => {
+    const a = createWorld(778, 2, ["phase", "vanguard"]);
+    const b = createWorld(778, 2, ["phase", "vanguard"]);
+    expect(hashWorld(a)).toBe(hashWorld(b));
+    const restored = restoreFromSnapshot(toSnapshot(a));
+    expect(restored.players[0]?.fates).toEqual(["phase"]);
+    expect(restored.players[1]?.fates).toEqual(["vanguard"]);
+  });
+  it("a starting Fate is excluded from Fate Temple offers", () => {
+    const s = createWorld(779, 1, ["greed"]);
+    s.shared.keys = 1;
+    s.phase = "portal_choice";
+    expect(choosePortal(s, "fate", new Rng(3), [])).toBe(true);
+    expect(s.fateOffers).not.toContain("greed");
+    expect(s.fateOffers.length).toBe(3);
   });
 });

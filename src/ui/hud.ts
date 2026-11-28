@@ -34,18 +34,19 @@ export function fmtScore(n: number): string {
 const PANEL = "background:var(--panel);border:2px solid var(--line);border-radius:16px;box-shadow:0 4px 0 rgba(0,0,0,.45);padding:8px 12px";
 const BAR_OUTER = "display:inline-block;background:#2a0a1c;border:2px solid #0b0d14;border-radius:999px;vertical-align:middle;overflow:hidden";
 
-/** Hearts at 20 HP each (maxHp 100 = 5 hearts): full, half (dimmed), empty. */
-export function heartsHtml(p: PlayerState): string {
-  const total = Math.max(1, Math.ceil(p.maxHp / 20));
-  let out = "";
-  for (let i = 0; i < total; i++) {
-    const inHeart = Math.max(0, Math.min(20, p.hp - i * 20));
-    if (inHeart >= 20) out += `<span>❤️</span>`;
-    else if (inHeart >= 10) out += `<span style="opacity:.45;filter:grayscale(.35)">❤️</span>`;
-    else if (inHeart > 0) out += `<span style="opacity:.45;filter:grayscale(.35)">❤️</span>`;
-    else out += `<span style="opacity:.4">🖤</span>`;
+/** Numeric HP + shield readout (upgrade plan Phase C: numeric HP and a
+ *  shield bar, not discrete hearts). HP bar shifts green → amber → red as
+ *  it drains; shields render as cyan segments (one per charge, count shown
+ *  when they overflow the segment row). */
+export function hpShieldHtml(p: PlayerState, barDivFn: (frac: number, w: number, h: number, grad: string) => string): string {
+  const frac = Math.max(0, Math.min(1, p.hp / Math.max(1, p.maxHp)));
+  const grad = frac > 0.5 ? "linear-gradient(90deg,#51cf66,#94d82d)" : frac > 0.25 ? "linear-gradient(90deg,#ffd60a,#ff9f1c)" : "linear-gradient(90deg,#ff5d5d,#ff2d55)";
+  let out = `<span style="font-weight:800;font-size:14px">HP ${Math.max(0, Math.ceil(p.hp))}<span style="opacity:.55;font-weight:600">/${p.maxHp}</span></span> ${barDivFn(frac, 118, 10, grad)}`;
+  if (p.shields > 0) {
+    const segs = Math.min(p.shields, 6);
+    out += `<div style="font-size:11px;color:#4dd8ff">🛡 ${"▰".repeat(segs)}${p.shields > segs ? ` ×${p.shields}` : ""}</div>`;
   }
-  return out + (p.shields > 0 ? `<span> 🛡️×${p.shields}</span>` : "");
+  return out;
 }
 
 function diamonds(charges: number): string {
@@ -70,7 +71,7 @@ export function renderHud(el: HTMLElement, state: WorldState, fps: number): void
   const left = `<div style="${PANEL};display:flex;gap:10px;align-items:flex-start">` +
     `<div style="border:3px solid var(--gold);border-radius:12px;background:#141021;padding:3px;line-height:0;box-shadow:0 3px 0 rgba(0,0,0,.5)">${spriteImg(playerKeyFor(0), 46)}</div>` +
     `<div style="line-height:1.5">` +
-    `<div style="font-size:15px;letter-spacing:2px">${heartsHtml(p)}</div>` +
+    `<div>${hpShieldHtml(p, barDiv)}</div>` +
     `<div style="font-size:13px">${diamonds(p.dashCharges)} <span style="opacity:.85">${weaponLabel}</span> ${barDiv(batteryFrac, 92, 9, "linear-gradient(90deg,#ffd60a,#ff9f1c)")} <span>⚡×${p.nukes}</span></div>` +
     (state.players.length > 1 ? state.players.slice(1).map((pl) => `<div style="font-size:11px;opacity:.92">${spriteImg(playerKeyFor(pl.id), 16)} P${pl.id + 1} ${pl.downed ? "💀 DOWNED" : `HP ${Math.max(0, Math.ceil(pl.hp))}`} · ${diamonds(pl.dashCharges)} · ⚡×${pl.nukes}${pl.fates.length ? ` · ${pl.fates.map((f) => FATES[f].icon).join("")}` : ""}</div>`).join("") : "") +
     `<div style="font-size:10px;opacity:.55">tick ${state.tick} · fps ${fps} · enemies ${state.enemies.length} · kills ${state.shared.totalKills}</div>` +

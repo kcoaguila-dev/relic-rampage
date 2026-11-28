@@ -29,6 +29,11 @@ export class Renderer {
   private readonly pools = new Map<SpriteKey, Sprite[]>();
   private readonly cursors = new Map<SpriteKey, number>();
   private readonly seenProjectiles = new Set<number>();
+  /** Player hit-flash (Phase B): render-side HP tracking — when a player's
+   *  HP drops between frames, flash a white overlay for ~4 frames. The sim
+   *  has no player hitFlash field and doesn't need one for a cosmetic. */
+  private readonly playerPrevHp = new Map<number, number>();
+  private readonly playerFlash = new Map<number, number>();
   private floorTile: TilingSprite | null = null;
   private lastArenaKey = "";
   scale = 1; offsetX = 0; offsetY = 0;
@@ -256,6 +261,9 @@ export class Renderer {
     }
     const playerColors = [PALETTE.player, PALETTE.gem, PALETTE.multiplier, PALETTE.key];
     for (const p of state.players) {
+      const prevHp = this.playerPrevHp.get(p.id);
+      if (prevHp !== undefined && p.hp < prevHp) this.playerFlash.set(p.id, 4);
+      this.playerPrevHp.set(p.id, p.hp);
       const color = playerColors[p.id % playerColors.length] ?? PALETTE.player;
       // Each co-op seat has its own heroine sprite — no identity tint needed
       // anymore (that was for when all four shared one sprite).
@@ -307,6 +315,11 @@ export class Renderer {
         if (ux !== 0 || uy !== 0) this.fx.poly([p.x + px, p.y + py, bp[0] + px, bp[1] + py, bp[0] - px, bp[1] - py, p.x - px, p.y - py]).fill(color);
       }
       if (p.hp < p.maxHp) this.fx.rect(p.x - 20, p.y - 32, 40 * Math.max(0, p.hp / p.maxHp), 4).fill(color);
+      const flashLeft = this.playerFlash.get(p.id) ?? 0;
+      if (flashLeft > 0) {
+        this.fx.circle(p.x, p.y, 26).fill({ color: 0xffffff, alpha: 0.45 * (flashLeft / 4) });
+        this.playerFlash.set(p.id, flashLeft - 1);
+      }
     }
     this.endSprites();
   }

@@ -17,16 +17,22 @@ import { OnlineController } from "./net/online.js";
 import { isOnlineLaunch, onlineParamsFromSearch } from "./net/config.js";
 import { newRoomCode } from "./net/signaling.js";
 import { Synth } from "./audio/synth.js";
+import { Bgm, bgmModeFor } from "./audio/bgm.js";
 import { renderHud } from "./ui/hud.js";
 import { HEROES, heroCardsHtml } from "./ui/title.js";
 import { SPRITE_PATHS, playerKeyFor, setHeroOrder, spriteSource } from "./render/sprites.js";
 
 const seed = 1337;
 const playerCount = Math.min(4, Math.max(1, Number(new URLSearchParams(window.location.search).get("players") ?? "1") || 1));
-let state: WorldState = createWorld(seed, playerCount);
+let state: WorldState = createWorld(seed, playerCount, HEROES.slice(0, playerCount).map((h) => h.fate));
 let paused = false;
 const input = new InputManager();
 const synth = new Synth();
+const bgm = new Bgm(synth);
+// BGM starts on the first user gesture (browser autoplay policy); start()
+// is idempotent, and the sequencer itself stays silent while muted/paused.
+window.addEventListener("pointerdown", () => bgm.start());
+window.addEventListener("keydown", () => bgm.start());
 
 interface GameDebug {
   getState: () => WorldState; step: (n?: number) => SimEvent[]; pause: () => void; resume: () => void;
@@ -163,12 +169,17 @@ async function boot(): Promise<void> {
     const card = (e.target as HTMLElement).closest("[data-hero]");
     if (card) { selectedHero = Number(card.getAttribute("data-hero")); renderCards(); }
   });
-  const applyHeroPick = (): void => { setHeroOrder([selectedHero, ...HEROES.map((_, i) => i).filter((i) => i !== selectedHero)]); };
+  const heroOrderIdx = (): number[] => [selectedHero, ...HEROES.map((_, i) => i).filter((i) => i !== selectedHero)];
+  const applyHeroPick = (): void => { setHeroOrder(heroOrderIdx()); };
+  /** Starting Fates for a run of `count` players, in seat order (the picked
+   *  hero leads, the rest follow in default order — same order as the
+   *  sprites). Shared by Solo/Co-op starts and the game-over NEW RUN. */
+  const startingFatesFor = (count: number) => heroOrderIdx().slice(0, count).map((i) => HEROES[i]?.fate);
   const closeTitle = (): void => { titleOpen = false; if (titleEl) titleEl.style.display = "none"; };
   const startRun = (count: number): void => {
     if (online) { online.leave(); online = null; const sb = document.getElementById("savebar"); if (sb) sb.style.display = ""; }
     applyHeroPick();
-    state = createWorld(seed, count);
+    state = createWorld(seed, count, startingFatesFor(count));
     closeTitle();
     setPaused(false);
   };
@@ -281,6 +292,7 @@ async function boot(): Promise<void> {
         renderer.handleEvents(events, now, state);
         // Rifle fire SFX is event-adjacent: poll fire state via projectile spawn is internal; use a light tick sound only on hits/kills/dash.
         synth.handle(events, state.shared.multiplierTier);
+        bgm.handleEvents(events); // duck the music on nukes / player hurt
         if (!online && events.some((e) => e.type === "CHECKPOINT_SAVED") && state.lastSnapshot) saveCheckpoint(state.lastSnapshot);
         acc -= FIXED_DT;
         if (renderer.camera.isHitstopped(now)) { acc = 0; break; }
@@ -288,6 +300,11 @@ async function boot(): Promise<void> {
     }
     renderer.render(state, elapsed);
     syncTouchUi();
+    bgm.update(
+      bgmModeFor({ phase: state.phase, titleOpen, bossAlive: state.enemies.some((e) => e.kind === "boss" && e.hp > 0) }),
+      state.shared.multiplierTier,
+      paused || titleOpen || document.hidden,
+    );
     if (hud) renderHud(hud, state, fps);
     if (modal && (state.phase !== lastModalPhase || state.gameOver)) {
       lastModalPhase = renderModal(modal, state, {
@@ -299,7 +316,7 @@ async function boot(): Promise<void> {
         endRun: () => { if (!online?.session) endRun(state); lastModalPhase = ""; },
         hasCheckpoint: state.lastSnapshot !== null || loadCheckpoint() !== null,
         retryCheckpoint: () => { const snap = state.lastSnapshot ?? loadCheckpoint(); if (snap) { state = restoreFromSnapshot(snap); } lastModalPhase = ""; },
-        newRun: () => { if (!online?.session) { state = createWorld(seed, state.players.length); } lastModalPhase = ""; },
+        newRun: () => { if (!online?.session) { state = createWorld(seed, state.players.length, startingFatesFor(state.players.length)); } lastModalPhase = ""; },
       });
     }
     requestAnimationFrame(loop);

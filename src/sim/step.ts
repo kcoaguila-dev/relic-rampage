@@ -10,7 +10,7 @@ import { stepVanguard } from "./fates.js";
 import { loadArenaObstacles } from "../data/arenas.js";
 import {
   ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
-  type InputFrame, type PlayerState, type SimEvent, type WorldState,
+  type FateId, type InputFrame, type PlayerState, type SimEvent, type WorldState,
 } from "./types.js";
 
 export { PLAYER_SPEED } from "./movement.js";
@@ -18,7 +18,7 @@ export { PLAYER_SPEED } from "./movement.js";
 export const REVIVE_RADIUS = 130;
 export const REVIVE_TICKS = 150;
 
-export function createWorld(seed: number, playerCount = 1): WorldState {
+export function createWorld(seed: number, playerCount = 1, startingFates?: readonly (FateId | null | undefined)[]): WorldState {
   const rng = new Rng(seed);
   const players: PlayerState[] = Array.from({ length: playerCount }, (_, i) => ({
     id: i,
@@ -41,6 +41,17 @@ export function createWorld(seed: number, playerCount = 1): WorldState {
     wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
     arenaKind: "normal", fateOffers: [], gameOver: false, campaignWon: false, lastCheckpointAct: 0, lastSnapshot: null,
   };
+  // Hero starting Fates (visual-upgrade plan): each hero enters the run with
+  // their signature Fate. Pure data on the player — same shape grantFate
+  // produces, so snapshots, hashes and Fate Temple offers (which exclude
+  // owned Fates) all treat it identically. Local modes pass it; the online
+  // lockstep world does not (hero picks are not part of the net protocol).
+  if (startingFates) {
+    players.forEach((p, i) => {
+      const f = startingFates[i];
+      if (f && !p.fates.includes(f)) p.fates.push(f);
+    });
+  }
   state.wavePlan = buildWavePlan(rng, state.actIndex, state.arenaIndex);
   state.flowDistances = computeFlowField(players.map((p) => worldToTile(p.x, p.y)), state.obstacles);
   state.flowTick = 0;

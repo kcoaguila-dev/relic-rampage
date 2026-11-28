@@ -1,26 +1,33 @@
 import { spriteImg, type SpriteKey } from "../render/sprites.js";
+import { FATES } from "../data/fates.js";
+import type { FateId } from "../sim/types.js";
 
-/** The four heroines of Hex & Hollowpoint. Card flavour (class + signature
- *  weapon) is presentation only — in-game every hero uses the same weapon
- *  system; the pick decides who you *are*, and co-op seats follow in order. */
-export interface HeroDef { key: SpriteKey; name: string; weapon: string }
+/** The four heroines of Hex & Hollowpoint. Each hero starts the run with her
+ *  signature Fate (passed into createWorld — a real mechanical identity, not
+ *  just a portrait). The card's weapon name is flavour; the in-game weapon
+ *  system is shared by all heroes. */
+export interface HeroDef { key: SpriteKey; name: string; weapon: string; fate: FateId }
 export const HEROES: HeroDef[] = [
-  { key: "player", name: "SCOUT", weapon: "HUNTING RIFLE" },
-  { key: "player2", name: "SHADOW SCOUT", weapon: "SPY CROSSBOW" },
-  { key: "player3", name: "WITCH GUNNER", weapon: "ALCHEMIC PISTOL" },
-  { key: "player4", name: "TINKER", weapon: "SCRAP CANNON" },
+  { key: "player", name: "SCOUT", weapon: "HUNTING RIFLE", fate: "greed" },
+  { key: "player2", name: "SHADOW SCOUT", weapon: "SPY CROSSBOW", fate: "phase" },
+  { key: "player3", name: "WITCH GUNNER", weapon: "ALCHEMIC PISTOL", fate: "chain" },
+  { key: "player4", name: "TINKER", weapon: "SCRAP CANNON", fate: "vanguard" },
 ];
 
 /** Hero-select cards for the title screen. The selected card gets the cyan
- *  glow frame and a SELECTED tag, per Kazuo's mockup. */
+ *  glow frame and a SELECTED tag, per Kazuo's mockup. Each card also shows
+ *  the hero's starting Fate and its one-line mechanical hook (plan spec). */
 export function heroCardsHtml(selected: number): string {
   return HEROES.map((h, i) => {
     const sel = i === selected;
+    const fate = FATES[h.fate];
     return `<div class="hero-card${sel ? " selected" : ""}" data-hero="${i}" role="button" aria-label="${h.name}">` +
       (sel ? `<div class="hero-tag">SELECTED</div>` : "") +
       `<div class="hero-name">${h.name}</div>` +
       `<div class="hero-img">${spriteImg(h.key, 104)}</div>` +
       `<div class="hero-weapon"><span class="hero-fate">✦</span> ${h.weapon}</div>` +
+      `<div class="hero-startfate">STARTS WITH ${fate.name.toUpperCase()}</div>` +
+      `<div class="hero-hook">${fate.short}</div>` +
       `</div>`;
   }).join("");
 }

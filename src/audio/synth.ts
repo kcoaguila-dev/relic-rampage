@@ -14,6 +14,15 @@ export class Synth {
   /** Mute/volume API (wired to the settings panel). Volume is 0..1 relative. */
   setMuted(muted: boolean): void { this.muted = muted; this.applyGain(); }
   setVolume(v: number): void { this.volume = Math.max(0, Math.min(1, v)); this.applyGain(); }
+  isMuted(): boolean { return this.muted; }
+  /** Shared audio graph for the BGM sequencer (Phase D): the BGM routes
+   *  through the same master gain, so the settings panel's mute/volume
+   *  govern music and SFX together. Creates the context on first use —
+   *  callers invoke it from a user gesture or the game loop, never at boot. */
+  audioGraph(): { ctx: AudioContext; master: GainNode } | null {
+    const ctx = this.ensure(); if (!ctx || !this.master) return null;
+    return { ctx, master: this.master };
+  }
   private applyGain(): void { if (this.master) this.master.gain.value = this.muted ? 0 : 0.18 * this.volume; }
   private typeReady(type: string): boolean {
     const now = performance.now();
