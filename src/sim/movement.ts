@@ -9,7 +9,7 @@ export const DASH_BUFFER_TICKS = 6;   // 100ms input buffer
 export const DASH_RECHARGE_TICKS = 132; // 2.2s per charge
 export const MAX_DASH_CHARGES = 2;
 
-export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: SimEvent[], obstacles: readonly { x: number; y: number; w: number; h: number }[] = [], tick = 0): void {
+export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: SimEvent[], obstacles: readonly { x: number; y: number; w: number; h: number }[] = [], tick = 0, speedMul = 1, dashCdMul = 1): void {
   if (p.downed) { p.vx = 0; p.vy = 0; return; }
   // Aim
   const aimLen = Math.hypot(inp.aimX, inp.aimY);
@@ -22,7 +22,7 @@ export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: Sim
   // Recharge
   if (p.dashCharges < MAX_DASH_CHARGES) {
     p.dashCooldownTicks++;
-    if (p.dashCooldownTicks >= DASH_RECHARGE_TICKS) { p.dashCharges++; p.dashCooldownTicks = 0; }
+    if (p.dashCooldownTicks >= DASH_RECHARGE_TICKS * dashCdMul) { p.dashCharges++; p.dashCooldownTicks = 0; }
   }
   // Start dash from buffer
   if (p.dashBufferTicks > 0 && p.dashCharges > 0 && p.dashTicks === 0) {
@@ -39,7 +39,7 @@ export function stepPlayerMovement(p: PlayerState, inp: PlayerInput, events: Sim
   } else {
     const ml = Math.hypot(inp.moveX, inp.moveY);
     const nx = ml > 1 ? inp.moveX / ml : inp.moveX; const ny = ml > 1 ? inp.moveY / ml : inp.moveY;
-    p.vx = nx * PLAYER_SPEED; p.vy = ny * PLAYER_SPEED;
+    p.vx = nx * PLAYER_SPEED * speedMul; p.vy = ny * PLAYER_SPEED * speedMul;
   }
   p.x += p.vx * FIXED_DT; p.y += p.vy * FIXED_DT;
   // Dash passes through enemies (no enemy collision in sim) and low cover: only resolve cover when not dashing.

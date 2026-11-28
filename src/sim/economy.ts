@@ -14,14 +14,13 @@ export function dropPickup(state: WorldState, kind: PickupState["kind"], x: numb
 export function handleKillDrops(state: WorldState, x: number, y: number, rngNextInt: (n: number) => number, rngRange: (a: number, b: number) => number, elite = false): void {
   state.shared.totalKills++;
   dropPickup(state, "gem", x + rngRange(-14, 14), y + rngRange(-14, 14), 1);
-  // Elites are the key faucet: a guaranteed key + bonus gems makes them a
-  // focus target and keeps the Fate Temple (1 key) affordable every arena or two.
+  // Elites are the gem faucet: a guaranteed 10-gem cache makes them the
+  // shop economy's focus target — roughly one shop item per elite.
   if (elite) {
-    dropPickup(state, "key", x, y, 1);
-    dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 1);
-    dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 1);
+    dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 5);
+    dropPickup(state, "gem", x + rngRange(-20, 20), y + rngRange(-20, 20), 5);
   }
-  if (state.shared.totalKills % 25 === 0) dropPickup(state, "key", x, y, 1);
+  if (state.shared.totalKills % 25 === 0) dropPickup(state, "gem", x, y, 5);
   if (state.shared.totalKills % 20 === 0) {
     const ids = ["minigun", "flamethrower", "sawblade", "railgun"];
     const wid = ids[rngNextInt(ids.length)] ?? "minigun";
@@ -64,7 +63,7 @@ export function stepEconomy(state: WorldState, events: SimEvent[]): void {
     if (!best) { remaining.push(pk); continue; }
     // Hearts bank on the ground while the nearest player is at full HP (Vampire Survivors chicken rule).
     if (pk.kind === "heart" && best.hp >= best.maxHp && state.phase === "combat") { remaining.push(pk); continue; }
-    const magnetRadius = best.fates.includes("greed") ? MAGNET_RADIUS * 2 : MAGNET_RADIUS;
+    const magnetRadius = (best.fates.includes("greed") ? MAGNET_RADIUS * 2 : MAGNET_RADIUS) * state.shared.magnetMul;
     if (vacuum || bestD < magnetRadius) {
       const speed = vacuum ? 1100 : 640;
       const dx = best.x - pk.x, dy = best.y - pk.y; const len = Math.hypot(dx, dy) || 1;
@@ -93,7 +92,6 @@ function collectPickup(state: WorldState, pk: PickupState, playerId: number, eve
       }
       break;
     }
-    case "key": state.shared.keys += pk.value; events.push({ type: "KEY_COLLECTED", keys: state.shared.keys }); break;
     case "heart": if (player) { const healed = Math.min(pk.value, player.maxHp - player.hp); player.hp += healed; events.push({ type: "HEART_COLLECTED", playerId: player.id, amount: healed }); } break;
     case "nuke": if (player) { player.nukes += pk.value; events.push({ type: "NUKE_PICKED", playerId: player.id }); } break;
     case "weapon": {

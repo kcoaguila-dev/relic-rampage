@@ -35,12 +35,16 @@ function scriptedInput(player: number, tick: number): PlayerInput {
 function makePair(pumpEvery = 1) {
   const ta = new FakeTransport(); const tb = new FakeTransport();
   ta.peer = tb; tb.peer = ta;
-  const rotation = ["next", "fate", "vault"];
   let portals = 0;
   const policy = (state: WorldState): NetCommand | null => {
-    if (state.phase === "portal_choice") { const v = rotation[portals % rotation.length] ?? "next"; portals++; return { cmd: "portal", value: v }; }
-    if (state.phase === "fate_temple") { const offer = state.fateOffers[0]; return offer ? { cmd: "fate", value: offer } : null; }
-    return null;
+    if (state.phase !== "shop") return null;
+    // Exercise the shop verbs across visits: buy a stocked fate when
+    // affordable, vault every few visits when affordable, else move on.
+    const fateIdx = state.shopStock.findIndex((i) => i.itemId === "fate" && !i.sold);
+    if (fateIdx >= 0 && state.shared.gems >= (state.shopStock[fateIdx]?.price ?? Infinity)) return { cmd: "shop", value: `buy:${fateIdx}` };
+    portals++;
+    if (portals % 3 === 0 && state.shared.gems >= 40) return { cmd: "shop", value: "leave:vault" };
+    return { cmd: "shop", value: "leave:next" };
   };
   const host = new LockstepSession({ seed: 4242, localIndex: 0, transport: ta, commandPolicy: policy });
   const guest = new LockstepSession({ seed: 4242, localIndex: 1, transport: tb });
@@ -87,14 +91,13 @@ describe("lockstep gate (design §8)", () => {
   it("competing decisions: both players choose the same portal differently — host wins the tie, the loser goes stale, worlds stay identical", () => {
     const ta = new FakeTransport(); const tb = new FakeTransport();
     ta.peer = tb; tb.peer = ta;
-    let guestChoice = "vault"; // the guest races the first portal with a different pick
+    let guestChoice = "leave:vault"; // the guest races the first shop with a different pick
     const hostPolicy = (state: WorldState): NetCommand | null => {
-      if (state.phase === "portal_choice") return { cmd: "portal", value: "next" };
-      if (state.phase === "fate_temple") { const o = state.fateOffers[0]; return o ? { cmd: "fate", value: o } : null; }
+      if (state.phase === "shop") return { cmd: "shop", value: "leave:next" };
       return null;
     };
     const guestPolicy = (state: WorldState): NetCommand | null => {
-      if (state.phase === "portal_choice") return { cmd: "portal", value: guestChoice };
+      if (state.phase === "shop") return { cmd: "shop", value: guestChoice };
       return null;
     };
     const host = new LockstepSession({ seed: 4242, localIndex: 0, transport: ta, commandPolicy: hostPolicy });
@@ -109,7 +112,7 @@ describe("lockstep gate (design §8)", () => {
       host.advance(scriptedInput(0, r));
       guest.advance(scriptedInput(1, r));
       ta.pump(); tb.pump();
-      const inChoice = host.state.phase === "portal_choice";
+      const inChoice = host.state.phase === "shop";
       if (inChoice && !wasChoice) arenaAtFirstChoice = host.state.arenaIndex;
       if (wasChoice && !inChoice) {
         portalsResolved++;
@@ -118,7 +121,7 @@ describe("lockstep gate (design §8)", () => {
         expect(host.state.phase).toBe("combat");
         expect(host.state.arenaIndex).toBe(arenaAtFirstChoice + 1);
         expect(hashWorld(host.state)).toBe(hashWorld(guest.state));
-        guestChoice = "next"; // second portal: no race, fresh decision only
+        guestChoice = "leave:next"; // second shop: no race, fresh decision only
       }
       wasChoice = inChoice;
     }

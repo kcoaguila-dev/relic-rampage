@@ -1,15 +1,12 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, type FateId, type RunSnapshot, type SimEvent, type WorldState } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, BOSS_ARENA_INDEX, type FateId, type RunSnapshot, type SimEvent, type WorldState } from "./types.js";
+export { ARENAS_PER_ACT, BOSS_ARENA_INDEX } from "./types.js";
 import { buildWavePlan } from "./waveDirector.js";
 import { ARENAS, loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
 import { spawnEnemy } from "./combat.js";
-import { dropPickup } from "./economy.js";
-import { generateFateOffers, grantFate } from "./fates.js";
+import { enterShop } from "./shop.js";
 import { checkpointSnapshot } from "./snapshot.js";
 import { createWorld } from "./step.js";
 import { Rng } from "./rng.js";
-
-export const ARENAS_PER_ACT = 6; // 0..4 normal + 5 boss
-export const BOSS_ARENA_INDEX = 5;
 
 export function layoutIndexFor(actIndex: number, arenaIndex: number): number {
   return ((actIndex - 1) * ARENAS_PER_ACT + arenaIndex) % ARENAS.length;
@@ -20,7 +17,6 @@ export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void
   state.arenaTimeTicks = 0;
   state.flowTick = -999;
   state.arenaClearedPending = false;
-  state.fateOffers = [];
   const layoutIdx = layoutIndexFor(state.actIndex, state.arenaIndex);
   state.obstacles = loadArenaObstacles(layoutIdx);
   state.traps = loadArenaTraps(layoutIdx);
@@ -118,54 +114,12 @@ export function restoreFromSnapshot(snap: RunSnapshot): WorldState {
   return state;
 }
 
-export type PortalChoice = "next" | "fate" | "vault";
-
-/** Portal prices in keys (Kazuo's portal mockup): Next Arena is free, the
- *  Fate Temple costs 1 key, the Bonus Vault 2. Fail-closed: an unaffordable
- *  choice is rejected and nothing is charged. */
-export const PORTAL_COSTS: Readonly<Record<PortalChoice, number>> = { next: 0, fate: 1, vault: 2 };
-
-export function choosePortal(state: WorldState, choice: PortalChoice, rng: Rng, events: SimEvent[]): boolean {
-  if (state.phase !== "portal_choice") return false;
-  if (choice === "next") { advanceArena(state, rng, events); return true; }
-  if (choice === "fate") {
-    const offers = generateFateOffers(state, rng, 0);
-    if (offers.length === 0) { advanceArena(state, rng, events); return true; }
-    if (state.shared.keys < PORTAL_COSTS.fate) return false;
-    state.shared.keys -= PORTAL_COSTS.fate;
-    state.fateOffers = offers;
-    state.phase = "fate_temple";
-    return true;
-  }
-  // Bonus Vault: a hoard + guardians. Leaving requires collecting everything and clearing guardians.
-  if (state.shared.keys < PORTAL_COSTS.vault) return false;
-  state.shared.keys -= PORTAL_COSTS.vault;
-  state.phase = "bonus_vault";
-  events.push({ type: "VAULT_ENTERED" });
-  for (let i = 0; i < 10; i++) dropPickup(state, "gem", ARENA_WIDTH / 2 + rng.range(-260, 260), ARENA_HEIGHT / 2 + rng.range(-160, 160), 1);
-  dropPickup(state, "key", ARENA_WIDTH / 2, ARENA_HEIGHT / 2, 1);
-  const ids = ["minigun", "flamethrower", "sawblade", "railgun"];
-  dropPickup(state, "weapon", ARENA_WIDTH / 2 + 180, ARENA_HEIGHT / 2, 0, ids[rng.nextInt(ids.length)] ?? "minigun");
-  dropPickup(state, "nuke", ARENA_WIDTH / 2 - 180, ARENA_HEIGHT / 2, 1);
-  spawnEnemy(state, "runner", 200, 200); spawnEnemy(state, "runner", ARENA_WIDTH - 200, 200);
-  spawnEnemy(state, "runner", 200, ARENA_HEIGHT - 200); spawnEnemy(state, "runner", ARENA_WIDTH - 200, ARENA_HEIGHT - 200);
-  return true;
-}
-
-export function chooseFate(state: WorldState, playerId: number, fate: FateId, rng: Rng, events: SimEvent[]): boolean {
-  if (state.phase !== "fate_temple" || !state.fateOffers.includes(fate)) return false;
-  if (!grantFate(state, playerId, fate, events)) return false;
-  state.fateOffers = [];
-  advanceArena(state, rng, events);
-  return true;
-}
-
 export function stepProgression(state: WorldState, rng: Rng, events: SimEvent[]): void {
-  // Arena clear -> vacuum finished (phase bounced back to combat) -> portal or act transition
+  // Arena clear -> vacuum finished (phase bounced back to combat) -> shop or act transition
   if (state.arenaClearedPending && state.phase === "combat") {
     state.arenaClearedPending = false;
     if (state.arenaKind === "boss") { completeAct(state, rng, events); return; }
-    state.phase = "portal_choice";
+    enterShop(state, rng);
     events.push({ type: "PORTAL_OPEN", arenaIndex: state.arenaIndex });
     return;
   }

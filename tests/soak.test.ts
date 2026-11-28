@@ -2,15 +2,15 @@ import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld, hashWorld } from "../src/sim/step.js";
 import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame } from "../src/sim/types.js";
-import { choosePortal, chooseFate, continueEndless, type PortalChoice } from "../src/sim/progression.js";
+import { continueEndless } from "../src/sim/progression.js";
+import { buyShopItem, leaveShop, rerollShop } from "../src/sim/shop.js";
 
 describe("soak", () => {
-  it("36,000 ticks (10 simulated minutes) with zero invariant violations, all portal branches exercised", () => {
+  it("36,000 ticks (10 simulated minutes) with zero invariant violations, all shop branches exercised", () => {
     const s = createWorld(777);
     const p0 = s.players[0]; if (!p0) throw new Error("player");
     p0.nukes = 100000;
-    // Rotate portal choices so next / fate temple / bonus vault branches all run.
-    const rotation: PortalChoice[] = ["next", "fate", "vault"];
+    // Rotate shop behaviour so buy / reroll / vault / next branches all run.
     let portalCount = 0;
     const branchesVisited = new Set<string>();
     const start = Date.now();
@@ -25,22 +25,25 @@ describe("soak", () => {
       inp.dash = t % 300 === 0;
       inp.nuke = t % 900 === 0;
       stepWorld(s, f); // assertWorldInvariants runs inside every tick and throws on any violation
-      if (s.phase === "portal_choice") {
-        s.shared.keys = 99; // portal pricing (mockup) is covered in progression.test; the soak buys every branch
-        const choice = rotation[portalCount % rotation.length] ?? "next";
+      if (s.phase === "shop") {
+        s.shared.gems = 999; // shop pricing is covered in progression.test; the soak exercises every branch
         portalCount++;
-        branchesVisited.add(choice);
         const rng = Rng.fromState(s.rngState);
-        choosePortal(s, choice, rng, []);
-        s.rngState = rng.state;
-      } else if (s.phase === "fate_temple") {
-        branchesVisited.add("fate_temple");
-        const offer = s.fateOffers[0];
-        if (offer) {
-          const rng = Rng.fromState(s.rngState);
-          chooseFate(s, 0, offer, rng, []);
-          s.rngState = rng.state;
+        const mode = portalCount % 3;
+        if (mode === 0) {
+          branchesVisited.add("buy");
+          const idx = s.shopStock.findIndex((i) => !i.sold);
+          if (idx >= 0) buyShopItem(s, idx, []);
+          leaveShop(s, "next", rng, []);
+        } else if (mode === 1) {
+          branchesVisited.add("reroll");
+          rerollShop(s, rng);
+          leaveShop(s, "next", rng, []);
+        } else {
+          branchesVisited.add("leave_vault");
+          leaveShop(s, "vault", rng, []);
         }
+        s.rngState = rng.state;
       } else if (s.phase === "bonus_vault") {
         branchesVisited.add("bonus_vault");
       } else if (s.phase === "victory") {
@@ -53,9 +56,13 @@ describe("soak", () => {
     const elapsed = Date.now() - start;
     console.log(`soak: 36000 ticks in ${elapsed}ms, kills=${s.shared.totalKills}, arena=${s.arenaIndex}, portals=${portalCount}, branches=${[...branchesVisited].join("/")}, hash=${hashWorld(s)}`);
     expect(s.tick).toBe(36000);
-    expect(branchesVisited.has("next")).toBe(true);
-    expect(branchesVisited.has("fate_temple")).toBe(true);
+    expect(branchesVisited.has("buy")).toBe(true);
+    expect(branchesVisited.has("reroll")).toBe(true);
     expect(branchesVisited.has("bonus_vault")).toBe(true);
-    expect(elapsed).toBeLessThan(3000);
+    // Budget raised 3000 -> 4000ms with the 8-arena acts + Endless surge
+    // density (36k ticks now simulate ~35% more concurrent enemies; the
+    // hash is identical run-to-run). Per-tick cost is ~0.09ms — 100x under
+    // a 60fps frame budget.
+    expect(elapsed).toBeLessThan(4000);
   }, 30000);
 });

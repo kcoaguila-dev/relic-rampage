@@ -147,11 +147,11 @@ export class Renderer {
         this.camera.addTrauma(0.25); this.camera.hitstop(20, now);
         this.decals.push({ kind: "splat", x: e.x, y: e.y, angle: 0, seed: e.enemyId });
         const dead = state?.enemies.find((en) => en.id === e.enemyId);
-        const colors: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite, splitter: 0xbf5af2, mini: PALETTE.enemy };
+        const colors: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite, splitter: 0xbf5af2, mini: PALETTE.enemy, charger: 0xff9f1c, hexer: 0x90e0ef };
         this.spawnKillParticles(e.x, e.y, colors[dead?.kind ?? ""] ?? 0xff3b30);
         if (e.elite) {
           this.spawnKillParticles(e.x, e.y, 0xffd60a);
-          this.spawnFloater(e.x, e.y - 34, "ELITE DOWN — KEY!", 26, 0xffd60a, 1.0);
+          this.spawnFloater(e.x, e.y - 34, "ELITE DOWN — GEMS!", 26, 0xffd60a, 1.0);
         }
         // Kill streaks: kills chained within 2.5s escalate the callout.
         if (now - this.lastKillAt > 2500) this.streak = 0;
@@ -291,6 +291,19 @@ export class Renderer {
         }
       }
     }
+    // Charger wind-up telegraphs: an amber lane toward the target hero —
+    // the dash is fast, so the read has to happen before it launches.
+    for (const e of state.enemies) {
+      if (e.kind !== "charger" || e.windupTicks <= 0 || e.hp <= 0) continue;
+      let tp = state.players[0]; let td = Number.POSITIVE_INFINITY;
+      for (const p of state.players) { if (p.downed) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < td) { td = d; tp = p; } }
+      if (!tp) continue;
+      const len = td || 1;
+      const ux = (tp.x - e.x) / len, uy = (tp.y - e.y) / len;
+      const pulse = 0.35 + 0.3 * Math.sin(state.tick / 2);
+      g.moveTo(e.x, e.y).lineTo(e.x + ux * 560, e.y + uy * 560).stroke({ width: 26, color: 0xff9500, alpha: pulse * 0.35 });
+      g.moveTo(e.x, e.y).lineTo(e.x + ux * 560, e.y + uy * 560).stroke({ width: 3, color: 0xffd60a, alpha: pulse + 0.3 });
+    }
     // Spawn-gate telegraphs: amber rings counting down to the burst.
     this.telegraphs = this.telegraphs.filter((t) => state.tick < t.until);
     for (const t of this.telegraphs) {
@@ -360,11 +373,10 @@ export class Renderer {
       }
       if (pk.kind === "gem") g.circle(pk.x, pk.y, 7).fill(PALETTE.gem);
       else if (pk.kind === "heart") { g.circle(pk.x, pk.y, 9).fill(PALETTE.heart); g.rect(pk.x - 2, pk.y - 6, 4, 12).fill(0xffffff); g.rect(pk.x - 6, pk.y - 2, 12, 4).fill(0xffffff); }
-      else if (pk.kind === "key") g.circle(pk.x, pk.y, 8).fill(PALETTE.key);
       else if (pk.kind === "nuke") g.circle(pk.x, pk.y, 10).fill(PALETTE.key).stroke({ width: 2, color: 0xffffff });
       else g.rect(pk.x - 10, pk.y - 10, 20, 20).fill(PALETTE.multiplier).stroke({ width: 2, color: 0xffffff });
     }
-    const kindColor: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite, splitter: 0xbf5af2, mini: PALETTE.enemy };
+    const kindColor: Record<string, number> = { swarmer: PALETTE.enemy, runner: PALETTE.runner, spitter: PALETTE.spitter, brute: PALETTE.elite, totem: PALETTE.totem, boss: PALETTE.elite, splitter: 0xbf5af2, mini: PALETTE.enemy, charger: 0xff9f1c, hexer: 0x90e0ef };
     for (const e of state.enemies) {
       const flash = e.hitFlashTicks > 0;
       const eTex = getSpriteTexture(spriteKeyForEnemy(e.kind, state.actIndex));

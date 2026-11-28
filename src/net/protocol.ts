@@ -46,9 +46,11 @@ export const NetMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("start"), seed: z.number().int() }),
   z.object({ type: z.literal("input"), frames: z.array(WireInputSchema).min(1).max(3) }),
   z.object({ type: z.literal("hash"), tick: z.number().int().min(0), hash: z.string() }),
-  z.object({ type: z.literal("command"), cmd: z.enum(["portal", "fate"]), value: z.string(), atTick: z.number().int().min(0) }),
+  z.object({ type: z.literal("command"), cmd: z.enum(["shop"]), value: z.string(), atTick: z.number().int().min(0) }),
   z.object({ type: z.literal("snapshot"), snap: RunSnapshotSchema }),
   z.object({ type: z.literal("leave") }),
 ]);
 export type NetMessage = z.infer<typeof NetMessageSchema>;
-export type NetCommand = { cmd: "portal" | "fate"; value: string };
+/** Shop actions travel as one command kind; value = "buy:<i>" | "reroll" |
+ *  "lock:<i>" | "leave:next" | "leave:vault". */
+export type NetCommand = { cmd: "shop"; value: string };

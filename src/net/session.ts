@@ -2,10 +2,11 @@
 // Transport-agnostic: anything that can deliver NetMessages can drive it.
 // No DOM, no sockets, no wall-clock, no Math.random — tick counters only.
 import { createWorld, hashWorld, stepWorld } from "../sim/step.js";
-import { chooseFate, choosePortal, restoreFromSnapshot } from "../sim/progression.js";
+import { restoreFromSnapshot } from "../sim/progression.js";
+import { buyShopItem, leaveShop, rerollShop, toggleShopLock } from "../sim/shop.js";
 import { toSnapshot } from "../sim/snapshot.js";
 import { Rng } from "../sim/rng.js";
-import { emptyInputFrame, type FateId, type InputFrame, type PlayerInput, type RunSnapshot, type SimEvent, type WorldState } from "../sim/types.js";
+import { emptyInputFrame, type InputFrame, type PlayerInput, type RunSnapshot, type SimEvent, type WorldState } from "../sim/types.js";
 import { decodeInput, encodeInput, type NetCommand, type NetMessage, type WireInput } from "./protocol.js";
 
 export interface InputTransport {
@@ -18,9 +19,23 @@ export interface LockstepOptions {
   localIndex: 0 | 1;
   delayTicks?: number; // input delay D (design default 5)
   transport: InputTransport;
-  /** Decides portal/fate choices when a phase opens (UI in N3, policy in tests). */
+  /** Decides shop actions when the shop opens (UI in N3, policy in tests). */
   commandPolicy?: (state: WorldState) => NetCommand | null;
   onDesync?: (tick: number) => void;
+}
+
+/** Apply one shop command value ("buy:<i>" | "reroll" | "lock:<i>" |
+ *  "leave:next" | "leave:vault") to the world. Fail-closed on malformed
+ *  values: unknown actions change nothing (and consume no RNG). */
+export function applyShopCommand(state: WorldState, value: string, rng: Rng): void {
+  const events: SimEvent[] = [];
+  if (value === "reroll") { rerollShop(state, rng); return; }
+  if (value === "leave:next" || value === "leave:vault") { leaveShop(state, value === "leave:next" ? "next" : "vault", rng, events); return; }
+  const [verb, arg] = value.split(":");
+  const idx = Number(arg);
+  if (!Number.isInteger(idx)) return;
+  if (verb === "buy") buyShopItem(state, idx, events);
+  else if (verb === "lock") toggleShopLock(state, idx);
 }
 
 const HASH_EVERY = 60;
@@ -120,7 +135,7 @@ export class LockstepSession {
       // exactly its atTick boundary on every client. With no command in hand we
       // stall rather than step past a boundary we cannot yet honor — applying a
       // late command even one tick late forks the RNG and the worlds diverge.
-      if (this.state.phase === "portal_choice" || this.state.phase === "fate_temple") {
+      if (this.state.phase === "shop") {
         this.dropStaleCommands();
         this.maybeSendCommand();
         const dueIdx = this.dueCommandIndex();
@@ -128,8 +143,7 @@ export class LockstepSession {
           const pc = this.pendingCommands[dueIdx] as { cmd: NetCommand; atTick: number; mine: boolean };
           this.pendingCommands.splice(dueIdx, 1);
           const rng = Rng.fromState(this.state.rngState);
-          if (pc.cmd.cmd === "portal") choosePortal(this.state, pc.cmd.value as "next" | "fate" | "vault", rng, []);
-          else chooseFate(this.state, 0, pc.cmd.value as FateId, rng, []);
+          applyShopCommand(this.state, pc.cmd.value, rng);
           this.state.rngState = rng.state;
         } else if (this.pendingCommands.length === 0) break; // wait for the decider
         // A queued-but-not-due command is safe to step toward: the loop-top
@@ -190,7 +204,7 @@ export class LockstepSession {
 
   private maybeSendCommand(): void {
     if (!this.commandPolicy) return;
-    if (this.state.phase !== "portal_choice" && this.state.phase !== "fate_temple") return;
+    if (this.state.phase !== "shop") return;
     if (this.commandSentForTick === this.state.tick) return;
     if (this.pendingCommands.length > 0) return; // a decision for this phase is already in hand
     const cmd = this.commandPolicy(this.state);

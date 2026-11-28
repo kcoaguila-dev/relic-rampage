@@ -113,7 +113,7 @@ export class OnlineController {
     return true;
   }
 
-  /** A portal/fate modal click in online mode becomes a lockstep command. */
+  /** A shop modal click in online mode becomes a lockstep command. */
   choose(cmd: NetCommand): void {
     this.pendingChoice = cmd;
   }

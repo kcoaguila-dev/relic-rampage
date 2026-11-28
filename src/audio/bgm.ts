@@ -15,7 +15,7 @@ export type BgmMode = "temple" | "combat" | "boss";
 /** Pure mode selection (unit-tested): temple/menu wins over everything —
  *  the Fate Temple and the title screen are the calm states. */
 export function bgmModeFor(input: { phase: string; titleOpen: boolean; bossAlive: boolean }): BgmMode {
-  if (input.titleOpen || input.phase === "fate_temple" || input.phase === "portal_choice" || input.phase === "victory") return "temple";
+  if (input.titleOpen || input.phase === "shop" || input.phase === "victory") return "temple";
   return input.bossAlive ? "boss" : "combat";
 }
 

@@ -2,7 +2,10 @@ import { createWorld, hashWorld, stepWorld } from "./sim/step.js";
 import { toSnapshot } from "./sim/snapshot.js";
 import { grantTempWeapon, spawnEnemy } from "./sim/combat.js";
 import { triggerLootVacuum } from "./sim/economy.js";
-import { chooseFate, choosePortal, completeAct, continueEndless, endRun, layoutIndexFor, loadArena } from "./sim/progression.js";
+import { BOSS_ARENA_INDEX, completeAct, continueEndless, endRun, layoutIndexFor, loadArena } from "./sim/progression.js";
+import { buyShopItem, leaveShop, rerollShop, toggleShopLock } from "./sim/shop.js";
+import { endlessModifierFor } from "./sim/waveDirector.js";
+import { noteEndlessAct, noteRunEnd } from "./ui/records.js";
 import { arenaName } from "./data/arenas.js";
 import { grantFate } from "./sim/fates.js";
 import { Rng } from "./sim/rng.js";
@@ -20,7 +23,7 @@ import { newRoomCode } from "./net/signaling.js";
 import { Synth } from "./audio/synth.js";
 import { Bgm, bgmModeFor } from "./audio/bgm.js";
 import { renderHud } from "./ui/hud.js";
-import { HEROES, heroCardsHtml } from "./ui/title.js";
+import { HEROES, heroCardsHtml, recordsLineHtml } from "./ui/title.js";
 import { SPRITE_PATHS, playerKeyFor, setHeroOrder, spriteSource } from "./render/sprites.js";
 
 const seed = 1337;
@@ -41,8 +44,10 @@ interface GameDebug {
   spawnEnemy: (kind: string, x: number, y: number) => void;
   grantWeapon: (weaponId: string) => boolean;
   triggerVacuum: () => void;
-  choosePortal: (choice: "next" | "fate" | "vault") => boolean;
-  chooseFate: (fate: string) => boolean;
+  shopBuy: (index: number) => boolean;
+  shopReroll: () => boolean;
+  shopLock: (index: number) => boolean;
+  shopLeave: (dest: "next" | "vault") => boolean;
   forceCompleteAct: () => void;
   continueEndless: () => boolean;
   grantFate: (fate: string) => boolean;
@@ -62,6 +67,8 @@ async function boot(): Promise<void> {
   const renderer = new Renderer(); bootStage("renderer-init"); await renderer.init(parent); bootStage("renderer-ready");
   const modal = document.getElementById("modal");
   let lastModalPhase = "";
+  let recordedState: WorldState | null = null;
+  let endlessActTracked = 3;
   // Settings: screen-shake slider + colorblind palette, persisted; F3 toggles the debug overlay
   const settingsKey = "relic-rampage.settings.v1";
   const settings = (() => { try { return JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as { shake?: number; colorblind?: boolean; muted?: boolean }; } catch { return {}; } })();
@@ -187,7 +194,11 @@ async function boot(): Promise<void> {
   let selectedHero = 0;
   let coopCount = 2;
   setPaused(true);
-  const renderCards = (): void => { if (cardsEl) cardsEl.innerHTML = heroCardsHtml(selectedHero); };
+  const renderCards = (): void => {
+    if (cardsEl) cardsEl.innerHTML = heroCardsHtml(selectedHero);
+    const recEl = document.getElementById("title-records");
+    if (recEl) recEl.innerHTML = recordsLineHtml();
+  };
   renderCards();
   cardsEl?.addEventListener("click", (e) => {
     const card = (e.target as HTMLElement).closest("[data-hero]");
@@ -264,8 +275,10 @@ async function boot(): Promise<void> {
     spawnEnemy: (kind, x, y) => { spawnEnemy(state, kind || "swarmer", x, y); },
     grantWeapon: (weaponId) => grantTempWeapon(state, 0, weaponId, []),
     triggerVacuum: () => { triggerLootVacuum(state); },
-    choosePortal: (choice) => { const rng = Rng.fromState(state.rngState); const ok = choosePortal(state, choice, rng, []); state.rngState = rng.state; return ok; },
-    chooseFate: (fate) => { const rng = Rng.fromState(state.rngState); const ok = chooseFate(state, 0, fate as FateId, rng, []); state.rngState = rng.state; return ok; },
+    shopBuy: (index) => { const ev: SimEvent[] = []; const ok = buyShopItem(state, index, ev); return ok; },
+    shopReroll: () => { const rng = Rng.fromState(state.rngState); const ok = rerollShop(state, rng); state.rngState = rng.state; return ok; },
+    shopLock: (index) => toggleShopLock(state, index),
+    shopLeave: (dest) => { const rng = Rng.fromState(state.rngState); const ok = leaveShop(state, dest, rng, []); state.rngState = rng.state; return ok; },
     forceCompleteAct: () => { const rng = Rng.fromState(state.rngState); completeAct(state, rng, []); state.rngState = rng.state; },
     continueEndless: () => { const rng = Rng.fromState(state.rngState); const ok = continueEndless(state, rng, []); state.rngState = rng.state; return ok; },
     grantFate: (fate) => grantFate(state, 0, fate as FateId, []),
@@ -274,19 +287,28 @@ async function boot(): Promise<void> {
     enableTouchMode: () => { input.touchMode = true; },
     playerCount,
   };
-  // Number-key shortcuts for the modal cards (mockup badges 1/2/3): Fate
-  // Temple offers, portal choices, and the victory pair.
+  // Keyboard shortcuts for the modal cards: shop [1-4] buy, [R] reroll,
+  // [Enter] next arena; victory [1] endless / [2] end run.
   window.addEventListener("keydown", (e) => {
-    if (!["Digit1", "Digit2", "Digit3"].includes(e.code)) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    const shopCmd = (value: string): void => { if (online?.session) online.choose({ cmd: "shop", value }); lastModalPhase = ""; };
+    if (state.phase === "shop") {
+      if (["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code)) {
+        const n = Number(e.code.slice(-1)) - 1;
+        if (online?.session) shopCmd(`buy:${n}`); else window.__GAME_DEBUG__?.shopBuy(n);
+        lastModalPhase = "";
+      } else if (e.code === "KeyR") {
+        if (online?.session) shopCmd("reroll"); else window.__GAME_DEBUG__?.shopReroll();
+        lastModalPhase = "";
+      } else if (e.code === "Enter") {
+        if (online?.session) shopCmd("leave:next"); else window.__GAME_DEBUG__?.shopLeave("next");
+        lastModalPhase = "";
+      }
+      return;
+    }
+    if (!["Digit1", "Digit2"].includes(e.code)) return;
     const n = Number(e.code.slice(-1)) - 1;
-    if (state.phase === "fate_temple") {
-      const f = state.fateOffers[n];
-      if (f) { if (online?.session) online.choose({ cmd: "fate", value: f }); else window.__GAME_DEBUG__?.chooseFate(f); lastModalPhase = ""; }
-    } else if (state.phase === "portal_choice") {
-      const c = (["next", "fate", "vault"] as const)[n];
-      if (c) { if (online?.session) online.choose({ cmd: "portal", value: c }); else window.__GAME_DEBUG__?.choosePortal(c); lastModalPhase = ""; }
-    } else if (state.phase === "victory" && !state.gameOver) {
+    if (state.phase === "victory" && !state.gameOver) {
       if (n === 0) { if (!online?.session) window.__GAME_DEBUG__?.continueEndless(); lastModalPhase = ""; }
       else if (n === 1) { if (!online?.session) endRun(state); lastModalPhase = ""; }
     }
@@ -337,9 +359,10 @@ async function boot(): Promise<void> {
       const entering = state.phase === "combat" && !titleOpen && lastArenaKey !== "";
       lastArenaKey = arenaKey;
       if (entering && bannerEl && bannerMain && bannerSub) {
-        const boss = state.arenaIndex === 5;
+        const boss = state.arenaIndex === BOSS_ARENA_INDEX;
+        const mod = endlessModifierFor(state.actIndex);
         bannerMain.textContent = boss ? "⚠ FINAL ARENA ⚠" : `ACT ${state.actIndex} — ARENA ${state.arenaIndex + 1}`;
-        bannerSub.textContent = boss ? "THE WARDEN AWAKENS" : arenaName(layoutIndexFor(state.actIndex, state.arenaIndex)).toUpperCase();
+        bannerSub.textContent = boss ? "THE WARDEN AWAKENS" : mod ? `♾ ENDLESS — ${mod.name}` : arenaName(layoutIndexFor(state.actIndex, state.arenaIndex)).toUpperCase();
         bannerEl.style.opacity = "1";
         bannerShownAt = now;
       }
@@ -357,10 +380,19 @@ async function boot(): Promise<void> {
       paused || titleOpen || document.hidden,
     );
     if (hud) renderHud(hud, state, fps);
+    // Records (replay hooks): note each run's end exactly once per world,
+    // and track Endless depth as it advances past the victory screen.
+    if (recordedState !== state && (state.phase === "victory" || state.gameOver)) {
+      recordedState = state;
+      noteRunEnd({ score: state.shared.score, ticks: state.tick, won: state.campaignWon, heroKey: playerKeyFor(0), actIndex: state.actIndex });
+    }
+    if (state.campaignWon && state.actIndex > endlessActTracked) { endlessActTracked = state.actIndex; noteEndlessAct(state.actIndex); }
     if (modal && (state.phase !== lastModalPhase || state.gameOver)) {
       lastModalPhase = renderModal(modal, state, {
-        choosePortal: (c) => { if (online?.session) online.choose({ cmd: "portal", value: c }); else window.__GAME_DEBUG__?.choosePortal(c); lastModalPhase = ""; },
-        chooseFate: (f) => { if (online?.session) online.choose({ cmd: "fate", value: f }); else window.__GAME_DEBUG__?.chooseFate(f); lastModalPhase = ""; },
+        shopBuy: (i) => { if (online?.session) online.choose({ cmd: "shop", value: `buy:${i}` }); else window.__GAME_DEBUG__?.shopBuy(i); lastModalPhase = ""; },
+        shopReroll: () => { if (online?.session) online.choose({ cmd: "shop", value: "reroll" }); else window.__GAME_DEBUG__?.shopReroll(); lastModalPhase = ""; },
+        shopLock: (i) => { if (online?.session) online.choose({ cmd: "shop", value: `lock:${i}` }); else window.__GAME_DEBUG__?.shopLock(i); lastModalPhase = ""; },
+        shopLeave: (d) => { if (online?.session) online.choose({ cmd: "shop", value: `leave:${d}` }); else window.__GAME_DEBUG__?.shopLeave(d); lastModalPhase = ""; },
         // Victory choices are local-only for now; online runs pause at the
         // victory screen until the N5 pass gives them lockstep commands.
         continueEndless: () => { if (!online?.session) window.__GAME_DEBUG__?.continueEndless(); lastModalPhase = ""; },

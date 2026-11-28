@@ -23,7 +23,9 @@ export function assertWorldInvariants(state: WorldState): void {
   for (const o of state.obstacles) { if (o.destructible && (o.hp <= 0 || o.hp > o.maxHp)) fail("destructible cover hp out of range"); }
   if (state.wavePlanIndex < 0 || state.wavePlanIndex > state.wavePlan.length) fail("wavePlanIndex out of range");
   for (const pr of state.projectiles) { if (pr.lifeTicks === 0) continue; checkEntity(`projectile ${pr.id}`, pr.x, pr.y); if (pr.lifeTicks < 0) fail("projectile negative life"); }
-  if (state.shared.gems < 0 || state.shared.keys < 0 || state.shared.score < 0 || state.shared.totalGemsCollected < 0 || state.shared.totalKills < 0) fail("negative economy");
+  if (state.shared.gems < 0 || state.shared.score < 0 || state.shared.totalGemsCollected < 0 || state.shared.totalKills < 0) fail("negative economy");
+  for (const m of [state.shared.damageMul, state.shared.speedMul, state.shared.dashCdMul, state.shared.magnetMul]) { if (!Number.isFinite(m) || m <= 0) fail("shop modifier out of range"); }
+  if (state.shopStock.length > 4) fail("shop stock overflow");
   if (state.shared.multiplierTier < 1 || state.shared.multiplierTier > 5) fail("multiplierTier out of 1..5");
   if (state.shared.multiplierProgress < 0 || state.shared.multiplierProgress > 1) fail("multiplierProgress out of 0..1");
 }

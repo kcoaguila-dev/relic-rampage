@@ -55,11 +55,7 @@ async function makeOnlinePair(neverConnects: boolean): Promise<OnlinePair> {
     pcFactory: () => guestPc as unknown as RTCPeerConnection,
   });
   const policy = (state: WorldState): NetCommand | null => {
-    if (state.phase === "portal_choice") return { cmd: "portal", value: "next" };
-    if (state.phase === "fate_temple") {
-      const offer = state.fateOffers[0];
-      return offer ? { cmd: "fate", value: offer } : null;
-    }
+    if (state.phase === "shop") return { cmd: "shop", value: "leave:next" };
     return null;
   };
   const host = new LockstepSession({ seed: 777, localIndex: 0, transport: hostTransport, commandPolicy: policy });

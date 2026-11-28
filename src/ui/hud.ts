@@ -84,7 +84,7 @@ export function renderHud(el: HTMLElement, state: WorldState, fps: number): void
   const right = `<div style="${PANEL};text-align:right;line-height:1.45">` +
     `<div><span style="font-size:26px;font-weight:800;color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.6)">${state.shared.multiplierTier}x</span> ${barDiv(state.shared.multiplierProgress, 110, 11, "linear-gradient(90deg,#ffd60a,#ff5d8f)")}</div>` +
     `<div style="font-size:17px;font-weight:800;letter-spacing:.14em">${fmtScore(state.shared.score)}</div>` +
-    `<div style="font-size:13px">${spriteImg("gem", 17)} ×${state.shared.gems} &nbsp; ${spriteImg("key", 17)} ×${state.shared.keys}</div>` +
+    `<div style="font-size:13px">${spriteImg("gem", 17)} ×${state.shared.gems}</div>` +
     (p.fates.length ? `<div>${p.fates.map((f) => `${fateIconImg(f, 19)}`).join(" ")}</div>` : "") +
     (boss ? `<div><span style="color:#ff5d8f;font-weight:800;font-size:12px">👹 BOSS</span> ${barDiv((boss.hp + boss.shieldHp) / boss.maxHp, 170, 11, "linear-gradient(90deg,#ff5d8f,#bf5af2)")} <span style="font-size:12px">${Math.ceil(boss.hp + boss.shieldHp)}</span></div>` : "") +
     `</div>`;

@@ -41,6 +41,8 @@ export interface EnemyState {
   markedTicks: number;
   /** Elite variant: bigger, tougher, worth 5x score and a guaranteed key. */
   elite: boolean;
+  /** Charger behaviour state (telegraphed dash). */
+  dashTicks: number; windupTicks: number;
 }
 export interface CoverState { x: number; y: number; w: number; h: number; destructible: boolean; hp: number; maxHp: number; /** Explosive relic urn: detonates in a 130px AoE when destroyed. */ explosive?: boolean; }
 
@@ -65,14 +67,28 @@ export interface ProjectileState {
   id: number; ownerId: number; friendly: boolean; x: number; y: number; vx: number; vy: number; damage: number; lifeTicks: number;
   pierce: boolean; hitEnemyIds: number[]; bouncesLeft: number;
 }
-export interface PickupState { id: number; kind: "gem" | "key" | "weapon" | "nuke" | "heart"; x: number; y: number; value: number; weaponId: string | null; }
+export interface PickupState { id: number; kind: "gem" | "weapon" | "nuke" | "heart"; x: number; y: number; value: number; weaponId: string | null; }
 
-export interface SharedEconomy { gems: number; keys: number; score: number; multiplierTier: number; multiplierProgress: number; totalGemsCollected: number; totalKills: number; }
+/** One shop slot. `fateId` is present only on fate items. Locked items keep
+ *  their price and survive rerolls AND shop visits (Brotato's lock rule). */
+export interface ShopItem { itemId: string; price: number; fateId?: FateId; sold: boolean; locked: boolean; }
+
+export interface SharedEconomy {
+  gems: number; score: number; multiplierTier: number; multiplierProgress: number; totalGemsCollected: number; totalKills: number;
+  /** Team-wide shop upgrades (the shop replaced the Fate Temple + keys):
+   *  multiplicative run modifiers, all starting at 1. */
+  damageMul: number; speedMul: number; dashCdMul: number; magnetMul: number;
+}
+
+/** Campaign shape: 8 arenas per act (0..6 normal + 7 boss), 3 acts, then
+ *  Endless. Lives here (the shared root) so sim, UI and data agree. */
+export const ARENAS_PER_ACT = 8;
+export const BOSS_ARENA_INDEX = ARENAS_PER_ACT - 1;
 
 export interface WorldState {
   tick: number; seed: number; rngState: RngState;
   actIndex: number; arenaIndex: number;
-  phase: "combat" | "loot_vacuum" | "portal_choice" | "fate_temple" | "bonus_vault" | "victory";
+  phase: "combat" | "loot_vacuum" | "shop" | "bonus_vault" | "victory";
   arenaTimeTicks: number;
   shared: SharedEconomy;
   players: PlayerState[]; enemies: EnemyState[]; projectiles: ProjectileState[]; pickups: PickupState[];
@@ -83,7 +99,8 @@ export interface WorldState {
   pendingBurst: PendingBurst | null;
   wavePlan: string[]; wavePlanIndex: number; nextSpawnTick: number; arenaClearedPending: boolean;
   arenaKind: "normal" | "boss";
-  fateOffers: FateId[];
+  /** Between-arena shop stock (4 slots) + rerolls used this visit. */
+  shopStock: ShopItem[]; shopRerolls: number;
   gameOver: boolean;
   /** True once Act 3 (the final campaign act) has been completed. The run is
    *  WON at that point; Endless Overdrive afterwards is bonus play. */
@@ -106,8 +123,8 @@ export type SimEvent =
   | { type: "TEMP_WEAPON_PICKED"; playerId: number; weaponId: string }
   | { type: "TEMP_WEAPON_EXPIRED"; playerId: number; weaponId: string }
   | { type: "BASE_TIER_UP"; playerId: number; tier: number }
-  | { type: "KEY_COLLECTED"; keys: number }
   | { type: "NUKE_PICKED"; playerId: number }
+  | { type: "SHOP_PURCHASE"; itemId: string }
   | { type: "BOSS_SPAWNED"; actIndex: number }
   | { type: "ACT_COMPLETED"; actIndex: number }
   | { type: "FATE_CHOSEN"; playerId: number; fate: FateId }

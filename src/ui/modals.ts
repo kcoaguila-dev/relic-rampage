@@ -1,6 +1,8 @@
 import type { WorldState } from "../sim/types.js";
 import { FATES } from "../data/fates.js";
-import { ARENAS_PER_ACT, PORTAL_COSTS } from "../sim/progression.js";
+import { ARENAS_PER_ACT } from "../sim/progression.js";
+import { rerollCost, VAULT_PRICE } from "../sim/shop.js";
+import { getLastRunEnd, loadRecords } from "./records.js";
 import { FATE_IDS } from "../data/fates.js";
 import { fateIconImg, playerKeyFor, spriteImg } from "../render/sprites.js";
 import { fmtScore, peakMultiplierOf } from "./hud.js";
@@ -12,8 +14,10 @@ export function runSummaryHtml(state: WorldState): string {
 }
 
 export interface ModalActions {
-  choosePortal: (choice: "next" | "fate" | "vault") => void;
-  chooseFate: (fate: string) => void;
+  shopBuy: (index: number) => void;
+  shopReroll: () => void;
+  shopLock: (index: number) => void;
+  shopLeave: (dest: "next" | "vault") => void;
   continueEndless: () => void;
   endRun: () => void;
   hasCheckpoint?: boolean;
@@ -37,7 +41,8 @@ function runEndHtml(state: WorldState, actions: ModalActions): string {
     `<h2>${won ? "🏆 RUN COMPLETE" : "RUN ENDED"}</h2>` +
     `<div class="runend"><div class="runend-portrait">${spriteImg(playerKeyFor(0), 96)}</div>` +
     `<div class="runend-stats">` +
-    `<div><span class="lbl">SCORE:</span> ${fmtScore(state.shared.score)}</div>` +
+    `<div><span class="lbl">SCORE:</span> ${fmtScore(state.shared.score)}${getLastRunEnd()?.isBestScore ? ` <span style="color:var(--gold)\">★ NEW BEST</span>` : ``}</div>` +
+    `<div><span class="lbl">BEST:</span> ${fmtScore(loadRecords().bestScore)} · 🏆 CLEARS: ${loadRecords().clears}</div>` +
     `<div><span class="lbl">PEAK MULT:</span> ${peakMultiplierOf(state)}x</div>` +
     `<div><span class="lbl">KILLS:</span> ${state.shared.totalKills}</div>` +
     fates +
@@ -82,43 +87,50 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
     }));
     return "victory";
   }
-  if (state.phase === "portal_choice") {
+  if (state.phase === "shop") {
     el.style.display = "flex";
-    const keys = state.shared.keys;
-    const card = (choice: "next" | "fate" | "vault", art: string, name: string, sub: string, idx: number): string => {
-      const cost = PORTAL_COSTS[choice];
-      const afford = keys >= cost;
-      const tag = cost === 0 ? "FREE" : `${cost} KEY${cost > 1 ? "S" : ""}`;
-      return `<button class="portal-card${afford ? "" : " cant-afford"}" data-choice="${choice}">` +
-        `<span class="cost-tag">${tag}</span>` +
-        `<span class="portal-art">${art}</span>` +
-        `<span class="fate-name">${name}</span>` +
-        `<span class="fate-short">${sub}</span>` +
-        (afford ? "" : `<span class="fate-long">🔑 you have ${keys} — not enough</span>`) +
-        `<span class="fate-num">[${idx}]</span></button>`;
+    const gems = state.shared.gems;
+    const itemArt = (item: WorldState["shopStock"][number]): { art: string; name: string; short: string; long: string } => {
+      if (item.itemId === "fate" && item.fateId) {
+        const def = FATES[item.fateId];
+        return { art: fateIconImg(item.fateId, 54), name: def.name.toUpperCase(), short: def.short, long: def.description };
+      }
+      switch (item.itemId) {
+        case "damage": return { art: "⚔️", name: "DAMAGE +12%", short: "ALL WEAPONS", long: "Every hero's weapon damage +12%. Stacks with each purchase." };
+        case "maxhp": return { art: "❤️", name: "+25 MAX HP", short: "WHOLE PARTY", long: "Every hero gains +25 max HP and heals 25." };
+        case "speed": return { art: "👟", name: "SWIFT +8%", short: "MOVE SPEED", long: "Every hero moves 8% faster. Stacks." };
+        case "dash": return { art: "💨", name: "PHASE COIL", short: "DASH −15% CD", long: "Dash charges recharge 15% faster. Stacks." };
+        case "magnet": return { art: "🧲", name: "GEM MAGNET", short: "+40% RADIUS", long: "Pickup magnet radius +40%. Stacks." };
+        case "heal": return { art: "✚", name: "FIELD DRESSING", short: "HEAL 50 HP", long: "Restore 50 HP to every hero, right now." };
+        case "shield": return { art: "🛡️", name: "AEGIS CELL", short: "+1 SHIELD", long: "Every hero gains a shield charge (blocks one death)." };
+        case "nuke": return { art: "☢️", name: "NUKE", short: "+1 NUKE", long: "Every hero gains a screen-clearing nuke [Q]." };
+        default: return { art: "❔", name: item.itemId.toUpperCase(), short: "", long: "" };
+      }
     };
-    el.innerHTML = `<div class="card wide"><div class="sign">ARENA CLEARED — CHOOSE PORTAL</div><div class="fate-grid">` +
-      card("next", "🌀", "NEXT ARENA", "ADVANCE WAVE", 1) +
-      card("fate", "🔮", "FATE TEMPLE", "CLAIM 1 OF 3 FATES", 2) +
-      card("vault", "💰", "BONUS VAULT", "HEAVY WEAPON + GEMS", 3) +
-      `</div></div>`;
-    el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => actions.choosePortal(b.getAttribute("data-choice") as "next")));
-    return "portal_choice";
-  }
-  if (state.phase === "fate_temple") {
-    el.style.display = "flex";
-    const cards = state.fateOffers.map((f, i) => {
-      const def = FATES[f];
-      return `<button class="fate-card" data-fate="${f}">` +
-        `<span class="fate-frame">${fateIconImg(f, 54)}</span>` +
-        `<span class="fate-name">${def.name.replace("Fate of ", "").toUpperCase()}</span>` +
-        `<span class="fate-short">${def.short}</span>` +
-        `<span class="fate-long">${def.description}</span>` +
-        `<span class="fate-num">${i + 1}</span></button>`;
+    const cards = state.shopStock.map((item, i) => {
+      const a = itemArt(item);
+      const afford = gems >= item.price;
+      if (item.sold) {
+        return `<div class="portal-card shop-card sold"><span class="cost-tag">SOLD</span><span class="portal-art">${a.art}</span><span class="fate-name">${a.name}</span><span class="fate-short">${a.short}</span></div>`;
+      }
+      return `<div class="portal-card shop-card${afford ? "" : " cant-afford"}">` +
+        `<span class="cost-tag">💎 ${item.price}</span>` +
+        `<button class="shop-lock" data-lock="${i}" title="Lock: keep this item (and price) for the next shop">${item.locked ? "🔒" : "🔓"}</button>` +
+        `<button class="shop-buy" data-buy="${i}"><span class="portal-art">${a.art}</span><span class="fate-name">${a.name}</span><span class="fate-short">${a.short}</span><span class="fate-long">${a.long}</span><span class="fate-num">[${i + 1}]</span></button></div>`;
     }).join("");
-    el.innerHTML = `<div class="card wide"><div class="sign">FATE TEMPLE — CHOOSE ONE</div><div class="fate-grid">${cards}</div></div>`;
-    el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => actions.chooseFate(b.getAttribute("data-fate") ?? "")));
-    return "fate_temple";
+    const rc = rerollCost(state);
+    const vaultAfford = gems >= VAULT_PRICE;
+    el.innerHTML = `<div class="card wide"><div class="sign">🛒 RELIC SHOP — 💎 ${gems} GEMS</div><div class="fate-grid">${cards}</div>` +
+      `<div class="runend-btns">` +
+      `<button data-reroll ${gems < rc ? "disabled" : ""}>🎲 REROLL — 💎 ${rc}</button>` +
+      `<button data-leave="vault" ${vaultAfford ? "" : "disabled"}>💰 BONUS VAULT — 💎 ${VAULT_PRICE}</button>` +
+      `<button data-leave="next" class="primary">NEXT ARENA ▸</button>` +
+      `</div><p style="text-align:center;font-size:11.5px;opacity:.7;margin:6px 0 0">Keys [1-4] buy · [R] reroll · [Enter] next arena · 🔒 locked items keep their price into the next shop</p></div>`;
+    el.querySelectorAll("[data-buy]").forEach((b) => b.addEventListener("click", () => actions.shopBuy(Number(b.getAttribute("data-buy")))));
+    el.querySelectorAll("[data-lock]").forEach((b) => b.addEventListener("click", () => actions.shopLock(Number(b.getAttribute("data-lock")))));
+    el.querySelectorAll("[data-reroll]").forEach((b) => b.addEventListener("click", () => actions.shopReroll()));
+    el.querySelectorAll("[data-leave]").forEach((b) => b.addEventListener("click", () => actions.shopLeave(b.getAttribute("data-leave") as "next" | "vault")));
+    return "shop";
   }
   el.style.display = "none"; el.innerHTML = "";
   return state.phase;

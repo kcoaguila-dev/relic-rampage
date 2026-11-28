@@ -83,6 +83,13 @@
 #modal button.portal-card:hover{border-color:var(--cyan);box-shadow:0 5px 0 rgba(0,0,0,.5),0 0 18px rgba(0,229,255,.4)}
 .cost-tag{position:absolute;top:-11px;left:50%;transform:translateX(-50%);background:linear-gradient(180deg,#5b21b6,#3b1178);color:#fdf6ff;border:2px solid var(--gold);border-radius:999px;padding:2px 12px;font-size:11px;font-weight:800;letter-spacing:.1em;white-space:nowrap}
 .portal-art{font-size:46px;line-height:1.15;filter:drop-shadow(0 0 12px rgba(0,229,255,.55))}
+#modal div.portal-card{display:flex;flex-direction:column;align-items:center;gap:8px;width:218px;padding:16px 14px 14px;text-align:center;position:relative;background:linear-gradient(180deg,#352c58,#1d2230);color:var(--text);border:2px solid var(--line);border-radius:22px;box-shadow:0 4px 0 rgba(0,0,0,.5)}
+#modal div.portal-card.sold{opacity:.45}
+#modal div.portal-card.cant-afford .portal-art{filter:grayscale(.8)}
+#modal button.shop-buy{display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:none;box-shadow:none;padding:0;width:100%;cursor:pointer;color:inherit;font-family:inherit}
+#modal button.shop-buy:hover{border:none;box-shadow:none;transform:none}
+#modal button.shop-lock{position:absolute;top:6px;right:6px;padding:2px 7px;font-size:13px;border-radius:999px;z-index:2}
+#modal button[disabled]{opacity:.45;cursor:default}
 #modal button.cant-afford{opacity:.55}
 #modal button.cant-afford .portal-art{filter:grayscale(.8)}
 #modal button.primary-cyan{border-color:var(--cyan);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 16px rgba(0,229,255,.45)}
@@ -143,6 +150,7 @@
 <div class="title-logo"><span class="fire">HEX</span> <span class="amp">&amp;</span> <span class="steel">HOLLOWPOINT</span></div>
 <div class="title-sub">✦ SELECT YOUR HERO ✦</div>
 <div id="title-cards"></div>
+<div id="title-records"></div>
 <div class="title-modes">
 <button id="btn-solo" class="title-btn primary">SOLO RUN</button>
 <span class="coop-wrap"><button id="btn-coop" class="title-btn">LOCAL CO-OP</button><span id="coop-count"><button data-count="2" class="chip selected">2P</button><button data-count="3" class="chip">3P</button><button data-count="4" class="chip">4P</button></span></span>

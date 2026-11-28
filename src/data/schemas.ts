@@ -8,9 +8,11 @@ export const RunSnapshotSchema = z.object({
   actIndex: z.number().int().min(1),
   arenaIndex: z.number().int().min(0),
   sharedEconomy: z.object({
-    gems: z.number().min(0), keys: z.number().min(0), score: z.number().min(0),
+    gems: z.number().min(0), score: z.number().min(0),
     multiplierTier: z.number().int().min(1).max(5), multiplierProgress: z.number().min(0).max(1),
     totalGemsCollected: z.number().min(0), totalKills: z.number().int().min(0),
+    damageMul: z.number().positive(), speedMul: z.number().positive(),
+    dashCdMul: z.number().positive(), magnetMul: z.number().positive(),
   }),
   players: z.array(z.object({
     id: z.number().int(), baseWeaponTier: z.number().int().min(1),

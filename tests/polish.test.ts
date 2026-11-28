@@ -59,8 +59,10 @@ describe("Phase 6 polish", () => {
     s.campaignWon = true;
     const calls: string[] = [];
     const actions: ModalActions = {
-      choosePortal: () => calls.push("portal"),
-      chooseFate: () => calls.push("fate"),
+      shopBuy: () => calls.push("buy"),
+      shopReroll: () => calls.push("reroll"),
+      shopLock: () => calls.push("lock"),
+      shopLeave: () => calls.push("leave"),
       continueEndless: () => calls.push("endless"),
       endRun: () => calls.push("end"),
     };

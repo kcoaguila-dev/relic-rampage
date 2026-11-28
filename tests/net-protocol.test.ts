@@ -31,7 +31,7 @@ describe("input quantization codec", () => {
   it("message schema validates good traffic and rejects garbage fail-closed", () => {
     expect(NetMessageSchema.safeParse({ type: "input", frames: [encodeInput(0, emptyPlayerInput())] }).success).toBe(true);
     expect(NetMessageSchema.safeParse({ type: "input", frames: [{ t: -1, mx: 0, my: 0, ax: 0, ay: 0, b: 0 }] }).success).toBe(false);
-    expect(NetMessageSchema.safeParse({ type: "command", cmd: "portal", value: "fate", atTick: 10 }).success).toBe(true);
+    expect(NetMessageSchema.safeParse({ type: "command", cmd: "shop", value: "buy:0", atTick: 10 }).success).toBe(true);
     expect(NetMessageSchema.safeParse({ type: "nope" }).success).toBe(false);
   });
 });

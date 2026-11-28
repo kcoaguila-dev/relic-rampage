@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, hashWorld, stepWorld } from "../src/sim/step.js";
-import { choosePortal } from "../src/sim/progression.js";
+import { buyShopItem, enterShop } from "../src/sim/shop.js";
 import { Rng } from "../src/sim/rng.js";
 import { toSnapshot } from "../src/sim/snapshot.js";
 import { restoreFromSnapshot } from "../src/sim/progression.js";
@@ -122,12 +122,25 @@ describe("hero starting Fates (createWorld)", () => {
     expect(restored.players[0]?.fates).toEqual(["phase"]);
     expect(restored.players[1]?.fates).toEqual(["vanguard"]);
   });
-  it("a starting Fate is excluded from Fate Temple offers", () => {
-    const s = createWorld(779, 1, ["greed"]);
-    s.shared.keys = 1;
-    s.phase = "portal_choice";
-    expect(choosePortal(s, "fate", new Rng(3), [])).toBe(true);
-    expect(s.fateOffers).not.toContain("greed");
-    expect(s.fateOffers.length).toBe(3);
+  it("a starting Fate is never stocked in the shop, and buying a stocked Fate grants it", () => {
+    // Fate stock targets the hero with the fewest fates and excludes owned
+    // ones: across many shop rolls, "greed" (already owned) must never stock.
+    let fateSeen = 0;
+    for (let seed = 0; seed < 24; seed++) {
+      const s = createWorld(779, 1, ["greed"]);
+      s.arenaIndex = 3; // stage 3: fate stock unlocks
+      enterShop(s, new Rng(seed));
+      for (const item of s.shopStock) {
+        if (item.itemId === "fate") { fateSeen++; expect(item.fateId).not.toBe("greed"); }
+      }
+    }
+    expect(fateSeen).toBeGreaterThan(0);
+    const s = createWorld(780, 1);
+    s.phase = "shop";
+    s.shopStock = [{ itemId: "fate", price: 10, fateId: "phase", sold: false, locked: false }];
+    s.shared.gems = 50;
+    expect(buyShopItem(s, 0, [])).toBe(true);
+    expect(s.players[0]?.fates).toContain("phase");
+    expect(s.shared.gems).toBe(40);
   });
 });

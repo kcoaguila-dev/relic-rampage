@@ -22,15 +22,14 @@ function policyTicks(s: WorldState, ticks: number): void {
       inp.nuke = s.enemies.length > 14 && p.nukes > 0;
     });
     stepWorld(s, f);
-    if ((s.phase as string) === "portal_choice") {
-      // Deterministic portal behaviour for the replay: always Next
-      const { choosePortal } = requirePortal();
-      const rng = Rng.fromState(s.rngState); choosePortal(s, "next", rng, []); s.rngState = rng.state;
+    if (s.phase === "shop") {
+      // Deterministic shop behaviour for the replay: always leave to Next
+      const rng = Rng.fromState(s.rngState); leaveShop(s, "next", rng, []); s.rngState = rng.state;
     }
   }
 }
-import { choosePortal } from "../src/sim/progression.js";
-function requirePortal(): typeof import("../src/sim/progression.js") { return { choosePortal } as never; }
+import { leaveShop } from "../src/sim/shop.js";
+import { BOSS_ARENA_INDEX } from "../src/sim/progression.js";
 
 function reachAct2(): WorldState {
   const s = createWorld(2024, 1);
@@ -39,7 +38,7 @@ function reachAct2(): WorldState {
   p.baseWeaponTier = 3; p.nukes = 99; p.hp = 100;
   s.shared.gems = 40; s.shared.totalGemsCollected = 40;
   const rng = new Rng(9);
-  s.arenaIndex = 5; s.enemies = [];
+  s.arenaIndex = BOSS_ARENA_INDEX; s.enemies = [];
   loadArena(s, rng, []); s.rngState = rng.state;
   for (let t = 0; t < 60 * 60 && s.actIndex === 1; t++) {
     const f = emptyInputFrame(s.tick, 1); const inp = f.players[0]; if (!inp) throw new Error("input");

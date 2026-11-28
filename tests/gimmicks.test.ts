@@ -149,7 +149,7 @@ describe("elites & splitters (content iteration B)", () => {
     }
     expect(e.hp).toBeLessThanOrEqual(0);
     expect(s.shared.score - score0).toBeGreaterThanOrEqual(500);
-    expect(s.pickups.some((pk) => pk.kind === "key")).toBe(true);
+    expect(s.pickups.some((pk) => pk.kind === "gem" && pk.value === 5)).toBe(true); // elite gem cache
   });
 });
 

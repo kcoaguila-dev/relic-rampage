@@ -39,7 +39,12 @@ export function spawnEnemy(state: WorldState, kind: string, x: number, y: number
     shootCooldownTicks: SPIT_COOLDOWN_TICKS, spawnCooldownTicks: TOTEM_SPAWN_TICKS,
     markedTicks: 0,
     elite,
+    dashTicks: 0, windupTicks: 0,
   };
+  // Chargers must not inherit the spitter's 150t opening cooldown: by the
+  // time it expired they would already be inside the dash's minimum range
+  // and could never wind up. Their dash cycle starts ready.
+  if (def.id === "charger") e.shootCooldownTicks = 0;
   state.enemies.push(e); return e;
 }
 export function spawnSwarmer(state: WorldState, x: number, y: number): EnemyState { return spawnEnemy(state, "swarmer", x, y); }
@@ -57,7 +62,7 @@ export function spawnProjectile(state: WorldState, owner: PlayerState, stats: We
   slot.id = state.nextEntityId++; slot.ownerId = owner.id; slot.friendly = true;
   slot.x = owner.x + ax * 26; slot.y = owner.y + ay * 26;
   slot.vx = ax * stats.bulletSpeed; slot.vy = ay * stats.bulletSpeed;
-  slot.damage = stats.damage; slot.lifeTicks = stats.bulletLifeTicks;
+  slot.damage = stats.damage * state.shared.damageMul; slot.lifeTicks = stats.bulletLifeTicks;
   slot.pierce = stats.pierce; slot.hitEnemyIds = [];
   slot.bouncesLeft = owner.fates.includes("ricochet") ? 1 : 0;
 }
@@ -323,10 +328,14 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
     const target = nearestPlayer(state, e);
 
     if (e.kind === "boss" && target) {
-      // Radial burst every 4s
+      // Act-scaled fury: from Act 2 the boss fights dirtier below half HP —
+      // faster radials and splitter adds; Act 3 widens the radial to 16.
+      const fury = state.actIndex >= 2 && e.hp < e.maxHp * 0.5;
+      const burstN = fury && state.actIndex >= 3 ? 16 : 12;
+      // Radial burst every 4s (2.8s in fury)
       if (e.shootCooldownTicks === 0) {
         const shots = state.projectiles.filter((pr) => pr.lifeTicks > 0 && !pr.friendly).length;
-        const burst = Math.min(12, Math.max(0, MAX_ENEMY_PROJECTILES - shots));
+        const burst = Math.min(burstN, Math.max(0, MAX_ENEMY_PROJECTILES - shots));
         for (let i = 0; i < burst; i++) {
           let slot = state.projectiles.find((pr) => pr.lifeTicks <= 0);
           if (!slot && state.projectiles.length < MAX_PROJECTILES) {
@@ -334,16 +343,17 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
             state.projectiles.push(slot);
           }
           if (!slot) break;
-          const a = (i / 12) * Math.PI * 2 + state.tick / 60;
+          const a = (i / burstN) * Math.PI * 2 + state.tick / 60;
           slot.id = state.nextEntityId++; slot.ownerId = -1; slot.friendly = false;
           slot.x = e.x; slot.y = e.y; slot.vx = Math.cos(a) * 300; slot.vy = Math.sin(a) * 300;
           slot.damage = 10; slot.lifeTicks = 130; slot.pierce = false; slot.hitEnemyIds = []; slot.bouncesLeft = 0;
         }
-        e.shootCooldownTicks = 240;
+        e.shootCooldownTicks = fury ? 170 : 240;
       }
       // Summon adds every 6s
       if (e.spawnCooldownTicks === 0 && state.enemies.filter((en) => en.hp > 0).length < 30) {
-        spawnEnemy(state, "swarmer", e.x - 70, e.y); spawnEnemy(state, "runner", e.x + 70, e.y);
+        spawnEnemy(state, "swarmer", e.x - 70, e.y);
+        spawnEnemy(state, fury ? "splitter" : "runner", e.x + 70, e.y);
         e.spawnCooldownTicks = 360;
       }
       const enraged = e.hp < e.maxHp * 0.3 ? 1.4 : 1;
@@ -372,8 +382,55 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
     }
 
     let moveX = 0, moveY = 0;
+    let directMove = false; // charger dash integrates its own velocity
     const [fdx, fdy] = flowDirection(state.flowDistances, e.x, e.y);
-    if (e.kind === "spitter" && target) {
+    if (e.kind === "charger" && target) {
+      // Telegraphed dash: stalk -> 30t wind-up (creeping, aim line shown by
+      // the renderer) -> 16t dash at 640px/s through the player's position.
+      const d = Math.hypot(target.x - e.x, target.y - e.y);
+      if (e.dashTicks > 0) {
+        e.dashTicks--;
+        directMove = true;
+        e.x += e.vx * FIXED_DT; e.y += e.vy * FIXED_DT;
+      } else if (e.windupTicks > 0) {
+        e.windupTicks--;
+        moveX = fdx * 0.15; moveY = fdy * 0.15;
+        if (e.windupTicks === 0) {
+          const len = d || 1;
+          e.vx = ((target.x - e.x) / len) * 640; e.vy = ((target.y - e.y) / len) * 640;
+          e.dashTicks = 16;
+          e.shootCooldownTicks = 150;
+          // Launch tick: integrate the dash velocity now — otherwise the
+          // generic movement below overwrites vx/vy with stalk speed and
+          // the dash never happens.
+          directMove = true;
+          e.x += e.vx * FIXED_DT; e.y += e.vy * FIXED_DT;
+        }
+      } else {
+        moveX = fdx; moveY = fdy;
+        if (e.shootCooldownTicks === 0 && d >= 240 && d <= 560) e.windupTicks = 30;
+      }
+    } else if (e.kind === "hexer" && target) {
+      // Support witch: holds mid-range like a spitter, and every 4s pours a
+      // 45-point shield into the most-hurt nearby ally.
+      const d = Math.hypot(target.x - e.x, target.y - e.y);
+      if (d < 300) { moveX = -fdx; moveY = -fdy; }
+      else if (d > 430) { moveX = fdx; moveY = fdy; }
+      if (e.spawnCooldownTicks === 0) {
+        let best: EnemyState | null = null; let bestFrac = 1;
+        for (const o of state.enemies) {
+          if (o.id === e.id || o.hp <= 0 || o.kind === "boss") continue;
+          if (Math.hypot(o.x - e.x, o.y - e.y) > 340) continue;
+          const frac = o.hp / o.maxHp;
+          if (frac < bestFrac) { bestFrac = frac; best = o; }
+        }
+        if (best) {
+          best.shieldHp = Math.min(120, best.shieldHp + 45);
+          if (best.maxShieldHp < best.shieldHp) best.maxShieldHp = best.shieldHp;
+        }
+        e.spawnCooldownTicks = 240;
+      }
+    } else if (e.kind === "spitter" && target) {
       const d = Math.hypot(target.x - e.x, target.y - e.y);
       if (d < 300) { moveX = -fdx; moveY = -fdy; }
       else if (d > 430) { moveX = fdx; moveY = fdy; }
@@ -405,8 +462,10 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
       const ox = e.x - h.x, oy = e.y - h.y; const d = Math.hypot(ox, oy);
       if (d > 0.01 && d < e.radius * 2) { sx += (ox / d) * 40; sy += (oy / d) * 40; }
     }
-    e.vx = moveX * e.speed * enrage + sx; e.vy = moveY * e.speed * enrage + sy;
-    e.x += e.vx * FIXED_DT; e.y += e.vy * FIXED_DT;
+    if (!directMove) {
+      e.vx = moveX * e.speed * enrage + sx; e.vy = moveY * e.speed * enrage + sy;
+      e.x += e.vx * FIXED_DT; e.y += e.vy * FIXED_DT;
+    }
     const [rx, ry] = resolveObstacleCollision(e.x, e.y, e.radius, state.obstacles); e.x = rx; e.y = ry;
     clampEnemyToArena(e);
 

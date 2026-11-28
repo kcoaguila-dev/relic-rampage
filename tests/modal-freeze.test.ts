@@ -11,8 +11,8 @@ function moveInput(s: WorldState) {
   return f;
 }
 
-describe("modal phases freeze the arena (portal / fate temple / victory)", () => {
-  for (const phase of ["portal_choice", "fate_temple", "victory"] as const) {
+describe("modal phases freeze the arena (shop / victory)", () => {
+  for (const phase of ["shop", "victory"] as const) {
     it(`${phase}: player cannot move, fire, dash or nuke, and aim does not snap`, () => {
       const s = createWorld(99, 1);
       const p = s.players[0]; if (!p) throw new Error("no player");

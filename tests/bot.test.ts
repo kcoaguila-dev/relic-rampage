@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld } from "../src/sim/step.js";
-import { chooseFate, choosePortal, continueEndless } from "../src/sim/progression.js";
+import { continueEndless } from "../src/sim/progression.js";
+import { buyShopItem, leaveShop, rerollCost, rerollShop } from "../src/sim/shop.js";
 import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame, type WorldState } from "../src/sim/types.js";
 import { computeFlowField, worldToTile } from "../src/sim/flowField.js";
@@ -22,15 +23,32 @@ function losBlocked(s: WorldState, x1: number, y1: number, x2: number, y2: numbe
  */
 function botPlay(s: WorldState, maxTicks: number, stopWhen: (s: WorldState) => boolean): { ticks: number; log: string[]; sawVictory: boolean } {
   const log: string[] = [];
-  let fateTaken = false;
   let sawVictory = false;
   for (let t = 0; t < maxTicks; t++) {
     if (s.gameOver) break;
     if (stopWhen(s)) break;
     const rng = Rng.fromState(s.rngState);
     if (s.phase === "victory") { sawVictory = true; continueEndless(s, rng, []); s.rngState = rng.state; continue; }
-    if (s.phase === "portal_choice") { choosePortal(s, !fateTaken && s.shared.keys >= 1 ? "fate" : "next", rng, []); s.rngState = rng.state; continue; }
-    if (s.phase === "fate_temple") { const offer = s.fateOffers[0]; if (offer) { chooseFate(s, 0, offer, rng, []); fateTaken = true; } s.rngState = rng.state; continue; }
+    if (s.phase === "shop") {
+      // Greedy shopper: fates first, then damage, then survivability. One
+      // reroll if the stock whiffed and gems are plentiful. Never vaults.
+      const p0 = s.players[0];
+      const priority = ["fate", "damage", "maxhp", "dash", "speed", "magnet", "shield", "nuke", "heal"];
+      let boughtAny = false;
+      for (let guard = 0; guard < 12; guard++) {
+        let bought = false;
+        for (const want of priority) {
+          if (want === "heal" && p0 && p0.hp >= p0.maxHp * 0.6) continue;
+          const idx = s.shopStock.findIndex((it) => !it.sold && it.itemId === want && s.shared.gems >= it.price);
+          if (idx >= 0 && buyShopItem(s, idx, [])) { bought = true; boughtAny = true; break; }
+        }
+        if (!bought) break;
+      }
+      if (!boughtAny && s.shared.gems > rerollCost(s) + 80) rerollShop(s, rng);
+      leaveShop(s, "next", rng, []);
+      s.rngState = rng.state;
+      continue;
+    }
     const f = emptyInputFrame(s.tick, 1);
     const inp = f.players[0]; const p = s.players[0];
     if (!inp || !p) throw new Error("bot frame");

@@ -25,9 +25,11 @@ function canonical(snap: RunSnapshot): string {
     schemaVersion: snap.schemaVersion, seed: snap.seed, tick: snap.tick, nextEntityId: snap.nextEntityId, rngState: snap.rngState,
     actIndex: snap.actIndex, arenaIndex: snap.arenaIndex,
     sharedEconomy: {
-      gems: snap.sharedEconomy.gems, keys: snap.sharedEconomy.keys, score: snap.sharedEconomy.score,
+      gems: snap.sharedEconomy.gems, score: snap.sharedEconomy.score,
       multiplierTier: snap.sharedEconomy.multiplierTier, multiplierProgress: snap.sharedEconomy.multiplierProgress,
       totalGemsCollected: snap.sharedEconomy.totalGemsCollected, totalKills: snap.sharedEconomy.totalKills,
+      damageMul: snap.sharedEconomy.damageMul, speedMul: snap.sharedEconomy.speedMul,
+      dashCdMul: snap.sharedEconomy.dashCdMul, magnetMul: snap.sharedEconomy.magnetMul,
     },
     players: snap.players.map((p) => ({ id: p.id, baseWeaponTier: p.baseWeaponTier, fates: p.fates, nukes: p.nukes, shields: p.shields })),
   });

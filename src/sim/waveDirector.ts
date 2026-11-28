@@ -1,4 +1,4 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, type SimEvent, type WorldState } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, type SimEvent, type WorldState } from "./types.js";
 import { ENEMIES } from "../data/enemies.js";
 import { spawnEnemy } from "./combat.js";
 import { triggerLootVacuum } from "./economy.js";
@@ -11,44 +11,66 @@ export function waveBudget(actIndex: number, arenaIndex: number): number {
 }
 export const ENRAGE_START_TICKS = 90 * 60;
 export const ENRAGE_STEP_TICKS = 15 * 60;
-/** Soft pressure: +15% enemy speed per 15s after 90s in one arena. No hard kill timer. */
+/** Soft pressure: +15% enemy speed per 15s after 90s in one arena. No hard kill timer.
+ *  Endless modifiers (GLASS TEMPEST) multiply the whole curve. */
 export function enrageSpeedMultiplier(state: WorldState): number {
-  if (state.arenaTimeTicks < ENRAGE_START_TICKS) return 1;
+  const mod = endlessModifierFor(state.actIndex)?.speedMul ?? 1;
+  if (state.arenaTimeTicks < ENRAGE_START_TICKS) return mod;
   const steps = Math.floor((state.arenaTimeTicks - ENRAGE_START_TICKS) / ENRAGE_STEP_TICKS);
-  return 1 + 0.15 * steps;
+  return (1 + 0.15 * steps) * mod;
 }
 
 /** Global stage number (0-based) across acts, for onboarding gating. */
-export function globalStage(actIndex: number, arenaIndex: number): number { return (actIndex - 1) * 6 + arenaIndex; }
+export function globalStage(actIndex: number, arenaIndex: number): number { return (actIndex - 1) * ARENAS_PER_ACT + arenaIndex; }
 
-/** Spend the token budget deterministically. Enemy types are INTRODUCED one at a time
- *  (genre norm: Brotato/VS start with 1-2 types): spitters from stage 1, brutes from
- *  stage 2, totems from stage 3. Totems capped at 2 per arena. */
+/** Spend the token budget deterministically. Enemy kinds are introduced
+ *  GRADUALLY across the whole campaign (the discovery ladder is the run's
+ *  spine — front-loading it made Acts 2-3 feel like repeats):
+ *  runner 0, spitter 2, brute 4, totem 5, splitter 8 (Act 2), charger 9,
+ *  hexer 17 (Act 3). Totems and hexers capped at 2 per arena. */
 export function buildWavePlan(rng: Rng, actIndex: number, arenaIndex: number): string[] {
-  let budget = waveBudget(actIndex, arenaIndex);
+  let budget = Math.round(waveBudget(actIndex, arenaIndex) * (endlessModifierFor(actIndex)?.budgetMul ?? 1));
   const plan: string[] = [];
   let totems = 0;
+  let hexers = 0;
   const g = globalStage(actIndex, arenaIndex);
   const weights: Array<[string, number]> = [
     ["swarmer", 46],
     ["runner", g === 0 ? 12 : 26],
-    ["spitter", g >= 1 ? (actIndex >= 2 ? 14 : 10) : 0],
-    ["splitter", g >= 2 ? 8 : 0],
-    ["brute", g >= 2 ? 9 : 0],
-    ["totem", g >= 3 ? 5 : 0],
+    ["spitter", g >= 2 ? (actIndex >= 2 ? 14 : 10) : 0],
+    ["brute", g >= 4 ? 9 : 0],
+    ["totem", g >= 5 ? 5 : 0],
+    ["splitter", g >= 8 ? 8 : 0],
+    ["charger", g >= 9 ? 8 : 0],
+    ["hexer", g >= 17 ? 6 : 0],
   ];
   while (budget > 0) {
     const total = weights.reduce((s, [, wt]) => s + wt, 0);
     let roll = rng.nextInt(total); let picked = "swarmer";
     for (const [id, wt] of weights) { if (roll < wt) { picked = id; break; } roll -= wt; }
     const cost = ENEMIES[picked]?.cost ?? 1;
-    if (cost > budget || (picked === "totem" && totems >= 2)) { picked = "swarmer"; }
+    if (cost > budget || (picked === "totem" && totems >= 2) || (picked === "hexer" && hexers >= 2)) { picked = "swarmer"; }
     const finalCost = ENEMIES[picked]?.cost ?? 1;
     if (finalCost > budget) break;
     if (picked === "totem") totems++;
+    if (picked === "hexer") hexers++;
     plan.push(picked); budget -= finalCost;
   }
   return plan;
+}
+
+/** Endless Overdrive (Act 4+): a rotating modifier per act keeps post-
+ *  campaign runs from being "the same, but more". Pure function of the
+ *  act number — deterministic, snapshot- and lockstep-safe. */
+export interface EndlessModifier { id: string; name: string; budgetMul: number; speedMul: number; eliteEvery: number; }
+const ENDLESS_MODIFIERS: readonly EndlessModifier[] = [
+  { id: "surge", name: "SWARM SURGE", budgetMul: 1.35, speedMul: 1, eliteEvery: 13 },
+  { id: "tempest", name: "GLASS TEMPEST", budgetMul: 1.15, speedMul: 1.12, eliteEvery: 13 },
+  { id: "horde", name: "ELITE HORDE", budgetMul: 1.2, speedMul: 1, eliteEvery: 7 },
+];
+export function endlessModifierFor(actIndex: number): EndlessModifier | null {
+  if (actIndex < 4) return null;
+  return ENDLESS_MODIFIERS[(actIndex - 4) % ENDLESS_MODIFIERS.length] ?? null;
 }
 
 const GATES: ReadonlyArray<readonly [number, number]> = [
@@ -95,10 +117,12 @@ export function stepWaveDirector(state: WorldState, rng: Rng, events: SimEvent[]
       for (let i = 0; i < n; i++) {
         const kind = state.wavePlan[state.wavePlanIndex] ?? "swarmer";
         const gate = burst.gates[i % burst.gates.length] ?? GATES[0];
-        // Elites: every 13th spawn slot (from stage 2) promotes a mid-tier
-        // enemy — a focus target with a guaranteed key drop.
-        const elite = state.wavePlanIndex % 13 === 6
-          && (kind === "brute" || kind === "runner" || kind === "spitter")
+        // Elites: every Nth spawn slot (from stage 2) promotes a mid-tier
+        // enemy — a focus target with a guaranteed key drop. ELITE HORDE
+        // endless runs tighten the cadence from 13 to 7.
+        const eliteEvery = endlessModifierFor(state.actIndex)?.eliteEvery ?? 13;
+        const elite = state.wavePlanIndex % eliteEvery === 6 % eliteEvery
+          && (kind === "brute" || kind === "runner" || kind === "spitter" || kind === "charger")
           && globalStage(state.actIndex, state.arenaIndex) >= 2;
         if (gate) spawnEnemy(state, kind, gate[0] + rng.range(-26, 26), gate[1] + rng.range(-26, 26), elite);
         state.wavePlanIndex++;

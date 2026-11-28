@@ -4,8 +4,8 @@ import { ARP_TEMPLE, BASS_BOSS, BASS_COMBAT, BGM_BPM, LEAD, bgmModeFor, stepSeco
 describe("procedural BGM (Phase D)", () => {
   it("mode selection: temple/menu states win, boss beats combat", () => {
     expect(bgmModeFor({ phase: "combat", titleOpen: true, bossAlive: true })).toBe("temple");
-    expect(bgmModeFor({ phase: "fate_temple", titleOpen: false, bossAlive: false })).toBe("temple");
-    expect(bgmModeFor({ phase: "portal_choice", titleOpen: false, bossAlive: true })).toBe("temple");
+    expect(bgmModeFor({ phase: "shop", titleOpen: false, bossAlive: false })).toBe("temple");
+    expect(bgmModeFor({ phase: "shop", titleOpen: false, bossAlive: true })).toBe("temple");
     expect(bgmModeFor({ phase: "victory", titleOpen: false, bossAlive: false })).toBe("temple");
     expect(bgmModeFor({ phase: "combat", titleOpen: false, bossAlive: true })).toBe("boss");
     expect(bgmModeFor({ phase: "combat", titleOpen: false, bossAlive: false })).toBe("combat");

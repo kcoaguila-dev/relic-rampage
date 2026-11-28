@@ -34,14 +34,14 @@ export function createWorld(seed: number, playerCount = 1, startingFates?: reado
   const state: WorldState = {
     tick: 0, seed, rngState: rng.state,
     actIndex: 1, arenaIndex: 0, phase: "combat", arenaTimeTicks: 0,
-    shared: { gems: 0, keys: 0, score: 0, multiplierTier: 1, multiplierProgress: 0, totalGemsCollected: 0, totalKills: 0 },
+    shared: { gems: 0, score: 0, multiplierTier: 1, multiplierProgress: 0, totalGemsCollected: 0, totalKills: 0, damageMul: 1, speedMul: 1, dashCdMul: 1, magnetMul: 1 },
     players, enemies: [], projectiles: [], pickups: [], nextEntityId: 1000,
     flowDistances: [], flowTick: -999,
     obstacles: loadArenaObstacles(0),
     traps: loadArenaTraps(0),
     pendingBurst: null,
     wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
-    arenaKind: "normal", fateOffers: [], gameOver: false, campaignWon: false, lastCheckpointAct: 0, lastSnapshot: null,
+    arenaKind: "normal", shopStock: [], shopRerolls: 0, gameOver: false, campaignWon: false, lastCheckpointAct: 0, lastSnapshot: null,
   };
   // Hero starting Fates (visual-upgrade plan): each hero enters the run with
   // their signature Fate. Pure data on the player — same shape grantFate
@@ -70,7 +70,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   // player cannot move, fire, dash or nuke behind the dialog, and enemies /
   // projectiles freeze too — otherwise the run keeps taking damage while the
   // player is reading. bonus_vault and loot_vacuum stay fully playable.
-  const modalPhase = state.phase === "portal_choice" || state.phase === "fate_temple" || state.phase === "victory";
+  const modalPhase = state.phase === "shop" || state.phase === "victory";
   // Frozen input preserves each player's current aim (emptyPlayerInput aims
   // (1,0), which would snap every weapon to the right behind the dialog).
   const liveInput: InputFrame = modalPhase
@@ -88,7 +88,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = liveInput.players[i];
     if (!p || !inp) continue;
-    stepPlayerMovement(p, inp, events, state.obstacles, state.tick);
+    stepPlayerMovement(p, inp, events, state.obstacles, state.tick, state.shared.speedMul, state.shared.dashCdMul);
   }
   stepFiring(state, liveInput, rng, events);
 

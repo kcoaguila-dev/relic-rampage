@@ -1,73 +1,98 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, stepWorld } from "../src/sim/step.js";
-import { chooseFate, choosePortal, completeAct, continueEndless, endRun, loadArena } from "../src/sim/progression.js";
+import { BOSS_ARENA_INDEX, completeAct, continueEndless, endRun, loadArena } from "../src/sim/progression.js";
+import { buyShopItem, enterShop, leaveShop, rerollCost, rerollShop, toggleShopLock, VAULT_PRICE } from "../src/sim/shop.js";
 import { Rng } from "../src/sim/rng.js";
 import { emptyInputFrame, type WorldState } from "../src/sim/types.js";
 
 function clearCurrentArena(s: WorldState): void {
-  // Fast-forward: exhaust the plan, nuke everything, step until the portal opens (or act advances)
+  // Fast-forward: exhaust the plan, nuke everything, step until the shop opens (or act advances)
   const p = s.players[0]; if (!p) throw new Error("player");
   p.nukes = 999; p.hp = 100;
   for (let t = 0; t < 60 * 90; t++) {
-    if ((s.phase as string) === "portal_choice") break;
+    if (s.phase === "shop") break;
     if (s.phase !== "combat" && s.phase !== "loot_vacuum") break;
     s.wavePlanIndex = s.wavePlan.length;
     const f = emptyInputFrame(s.tick, 1); const inp = f.players[0]; if (!inp) throw new Error("input");
     if (s.enemies.length > 0) inp.nuke = true;
     const before = { act: s.actIndex, phase: s.phase };
     stepWorld(s, f);
-    if ((s.phase as string) === "portal_choice") break;
+    if ((s.phase as string) === "shop") break;
     if (s.actIndex !== before.act) break;
     void before;
   }
 }
 
-describe("portal & fate temple", () => {
-  it("clearing an arena opens the portal; Fate Temple offers 3 and the pick persists into the next arena", () => {
+describe("shop (replaces portal & fate temple)", () => {
+  it("clearing an arena opens the shop with 4 distinct slots; leaving advances the arena", () => {
     const s = createWorld(61);
     clearCurrentArena(s);
-    expect(s.phase).toBe("portal_choice");
-    s.shared.keys = 1; // Fate Temple costs 1 key (portal mockup pricing)
-    const rng = new Rng(5);
-    expect(choosePortal(s, "fate", rng, [])).toBe(true);
-    expect(s.shared.keys).toBe(0);
-    expect(s.phase).toBe("fate_temple");
-    expect(s.fateOffers.length).toBe(3);
-    expect(new Set(s.fateOffers).size).toBe(3);
-    const pick = s.fateOffers[0]; if (!pick) throw new Error("offer");
+    expect(s.phase).toBe("shop");
+    expect(s.shopStock.length).toBe(4);
+    expect(new Set(s.shopStock.map((i) => i.itemId)).size).toBe(4);
     const arenaBefore = s.arenaIndex;
-    expect(chooseFate(s, 0, pick, rng, [])).toBe(true);
-    expect(s.players[0]?.fates).toContain(pick);
+    expect(leaveShop(s, "next", new Rng(6), [])).toBe(true);
     expect(s.phase).toBe("combat");
     expect(s.arenaIndex).toBe(arenaBefore + 1);
   });
-  it("Next Arena choice skips the temple", () => {
+  it("buying applies the team upgrade and charges gems; sold slots stay sold", () => {
     const s = createWorld(62);
-    clearCurrentArena(s);
-    const arenaBefore = s.arenaIndex;
-    expect(choosePortal(s, "next", new Rng(6), [])).toBe(true);
-    expect(s.phase).toBe("combat");
-    expect(s.arenaIndex).toBe(arenaBefore + 1);
-    expect(s.players[0]?.fates.length).toBe(0);
+    s.phase = "shop";
+    s.shopStock = [{ itemId: "damage", price: 30, sold: false, locked: false }];
+    s.shared.gems = 50;
+    expect(buyShopItem(s, 0, [])).toBe(true);
+    expect(s.shared.gems).toBe(20);
+    expect(s.shared.damageMul).toBeCloseTo(1.12);
+    expect(s.shopStock[0]?.sold).toBe(true);
+    expect(buyShopItem(s, 0, [])).toBe(false); // already sold
+    expect(s.shared.gems).toBe(20);
   });
-  it("portal choices are rejected outside portal phase", () => {
-    const s = createWorld(63);
-    expect(choosePortal(s, "next", new Rng(7), [])).toBe(false);
-  });
-  it("unaffordable portal choices are rejected and charge nothing (mockup pricing)", () => {
+  it("unaffordable buys and vault entries are rejected and charge nothing", () => {
     const s = createWorld(65);
     clearCurrentArena(s);
-    expect(s.phase).toBe("portal_choice");
-    expect(s.shared.keys).toBe(0);
-    expect(choosePortal(s, "fate", new Rng(9), [])).toBe(false);
-    expect(choosePortal(s, "vault", new Rng(9), [])).toBe(false);
-    expect(s.phase).toBe("portal_choice");
-    expect(s.shared.keys).toBe(0);
-    s.shared.keys = 1; // enough for the temple, not the vault
-    expect(choosePortal(s, "vault", new Rng(9), [])).toBe(false);
-    expect(s.shared.keys).toBe(1);
-    expect(choosePortal(s, "fate", new Rng(9), [])).toBe(true);
-    expect(s.shared.keys).toBe(0);
+    expect(s.phase).toBe("shop");
+    s.shared.gems = 5;
+    const pricey = s.shopStock.findIndex((i) => i.price > 5);
+    if (pricey >= 0) expect(buyShopItem(s, pricey, [])).toBe(false);
+    expect(leaveShop(s, "vault", new Rng(9), [])).toBe(false);
+    expect(s.phase).toBe("shop");
+    expect(s.shared.gems).toBe(5);
+    s.shared.gems = VAULT_PRICE;
+    expect(leaveShop(s, "vault", new Rng(9), [])).toBe(true);
+    expect(s.shared.gems).toBe(0);
+    expect(s.phase).toBe("bonus_vault");
+  });
+  it("shop actions are rejected outside the shop phase", () => {
+    const s = createWorld(63);
+    expect(buyShopItem(s, 0, [])).toBe(false);
+    expect(rerollShop(s, new Rng(7))).toBe(false);
+    expect(leaveShop(s, "next", new Rng(7), [])).toBe(false);
+  });
+  it("reroll ladder escalates within a visit and resets at the next shop", () => {
+    const s = createWorld(64);
+    s.arenaIndex = 3;
+    enterShop(s, new Rng(1));
+    const first = rerollCost(s);
+    s.shared.gems = 1000;
+    expect(rerollShop(s, new Rng(2))).toBe(true);
+    expect(rerollCost(s)).toBeGreaterThan(first);
+    expect(s.shared.gems).toBe(1000 - first);
+    enterShop(s, new Rng(3)); // next visit
+    expect(s.shopRerolls).toBe(0);
+    expect(rerollCost(s)).toBe(first);
+  });
+  it("locked items keep their slot and price across rerolls and shop visits", () => {
+    const s = createWorld(66);
+    s.arenaIndex = 2;
+    enterShop(s, new Rng(4));
+    const lockedIdx = 1;
+    const lockedItem = s.shopStock[lockedIdx]; if (!lockedItem) throw new Error("stock");
+    expect(toggleShopLock(s, lockedIdx)).toBe(true);
+    s.shared.gems = 1000;
+    expect(rerollShop(s, new Rng(5))).toBe(true);
+    expect(s.shopStock.some((i) => i.itemId === lockedItem.itemId && i.price === lockedItem.price && i.locked)).toBe(true);
+    enterShop(s, new Rng(6)); // next visit: the lock survives
+    expect(s.shopStock.some((i) => i.itemId === lockedItem.itemId && i.price === lockedItem.price && i.locked)).toBe(true);
   });
 });
 
@@ -76,9 +101,9 @@ describe("bonus vault", () => {
     const s = createWorld(64);
     clearCurrentArena(s);
     const arenaBefore = s.arenaIndex;
-    s.shared.keys = 2; // Bonus Vault costs 2 keys (portal mockup pricing)
-    expect(choosePortal(s, "vault", new Rng(8), [])).toBe(true);
-    expect(s.shared.keys).toBe(0);
+    s.shared.gems = VAULT_PRICE;
+    expect(leaveShop(s, "vault", new Rng(8), [])).toBe(true);
+    expect(s.shared.gems).toBe(0);
     expect(s.phase).toBe("bonus_vault");
     expect(s.pickups.length).toBeGreaterThanOrEqual(13);
     expect(s.enemies.filter((e) => e.kind === "runner").length).toBe(4);
@@ -101,7 +126,7 @@ describe("boss & acts & endless", () => {
   it("boss arena spawns an act-scaled boss; killing it completes the act and checkpoints", () => {
     const s = createWorld(65);
     const rng = new Rng(9);
-    s.arenaIndex = 5; s.enemies = [];
+    s.arenaIndex = BOSS_ARENA_INDEX; s.enemies = [];
     loadArena(s, rng, []);
     expect(s.arenaKind).toBe("boss");
     const boss = s.enemies.find((e) => e.kind === "boss");
@@ -124,7 +149,7 @@ describe("boss & acts & endless", () => {
   it("finishing Act 3 WINS the campaign: victory screen first, Endless only by choice", () => {
     const s = createWorld(66);
     const rng = new Rng(10);
-    s.actIndex = 3; s.arenaIndex = 5; s.enemies = [];
+    s.actIndex = 3; s.arenaIndex = BOSS_ARENA_INDEX; s.enemies = [];
     loadArena(s, rng, []);
     const p = s.players[0]; if (!p) throw new Error("player");
     p.nukes = 99; p.hp = 100;
