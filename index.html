@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
 <title>Relic Rampage</title>
 <style>
-  html,body{margin:0;height:100%;background:#0b0d13;color:#e6edf3;font-family:system-ui,sans-serif;overflow:hidden}
+  html,body{margin:0;height:100%;background:#0b0d13;color:#e6edf3;font-family:system-ui,sans-serif;overflow:hidden;touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
   #app{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
   canvas{display:block}
   #hud{position:fixed;top:12px;left:16px;font-size:13px;letter-spacing:.04em;pointer-events:none;line-height:1.5}
@@ -26,6 +26,18 @@
 <button id="btn-continue" style="display:none">▶ Continue checkpoint</button>
 <button id="btn-export">Export save</button>
 <label style="background:#1d2230;border:1px solid #4a5568;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px">Import save<input id="file-import" type="file" accept="application/json" style="display:none"/></label>
+</div>
+<div id="touch-ui" style="display:none">
+<style>
+#btn-dash,#btn-nuke{position:fixed;bottom:calc(22px + env(safe-area-inset-bottom));width:68px;height:68px;border-radius:50%;border:2px solid rgba(230,237,243,.55);background:rgba(20,24,36,.55);color:#e6edf3;font-size:13px;font-weight:700;z-index:8;touch-action:none}
+#btn-dash{right:22px}
+#btn-nuke{right:104px;border-color:rgba(255,93,115,.7)}
+#stick-base{position:fixed;width:116px;height:116px;border-radius:50%;border:2px solid rgba(230,237,243,.35);background:rgba(20,24,36,.3);display:none;z-index:7;pointer-events:none;transform:translate(-50%,-50%)}
+#stick-knob{position:absolute;width:52px;height:52px;border-radius:50%;background:rgba(0,229,255,.45);border:2px solid rgba(230,237,243,.6);transform:translate(-50%,-50%);left:50%;top:50%}
+</style>
+<button id="btn-nuke">NUKE</button>
+<button id="btn-dash">DASH</button>
+<div id="stick-base"><div id="stick-knob"></div></div>
 </div>
 <div id="hud"><b>RELIC RAMPAGE</b> — Phase 0 greybox<br/><span id="debug-stats">tick 0 · fps 0</span><br/>loading…</div>
 <script type="module" src="/src/main.ts"></script>

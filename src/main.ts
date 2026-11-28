@@ -34,6 +34,7 @@ interface GameDebug {
   grantFate: (fate: string) => boolean;
   loadArena: (act: number, arena: number) => void;
   restoreCheckpoint: () => boolean;
+  enableTouchMode: () => void;
   playerCount: number;
 }
 declare global { interface Window { __GAME_DEBUG__?: GameDebug } }
@@ -78,6 +79,30 @@ async function boot(): Promise<void> {
   });
 
   input.attach();
+  // Phone controls wiring: show the touch layer on first touch, wire DASH/NUKE buttons.
+  const touchUi = document.getElementById("touch-ui");
+  const stickBase = document.getElementById("stick-base");
+  const stickKnob = document.getElementById("stick-knob");
+  const wireBtn = (id: string, fn: () => void): void => {
+    const b = document.getElementById(id);
+    b?.addEventListener("pointerdown", (e) => { e.preventDefault(); fn(); });
+  };
+  wireBtn("btn-dash", () => input.queueDash());
+  wireBtn("btn-nuke", () => input.queueNuke());
+  const syncTouchUi = (): void => {
+    if (!touchUi) return;
+    const want = input.touchMode ? "block" : "none";
+    if (touchUi.style.display !== want) touchUi.style.display = want;
+    if (stickBase && stickKnob) {
+      if (input.stickOrigin && input.stickCurrent) {
+        stickBase.style.display = "block";
+        stickBase.style.left = `${input.stickOrigin.x}px`; stickBase.style.top = `${input.stickOrigin.y}px`;
+        const dx = Math.max(-52, Math.min(52, input.stickCurrent.x - input.stickOrigin.x));
+        const dy = Math.max(-52, Math.min(52, input.stickCurrent.y - input.stickOrigin.y));
+        stickKnob.style.left = `${58 + dx}px`; stickKnob.style.top = `${58 + dy}px`;
+      } else stickBase.style.display = "none";
+    }
+  };
   window.__GAME_DEBUG__ = {
     getState: () => state,
     step: (n = 1) => { const all: SimEvent[] = []; for (let i = 0; i < n; i++) all.push(...stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)))); return all; },
@@ -91,6 +116,7 @@ async function boot(): Promise<void> {
     grantFate: (fate) => grantFate(state, 0, fate as FateId, []),
     loadArena: (act, arena) => { state.actIndex = act; state.arenaIndex = arena; state.enemies = []; state.phase = "combat"; const rng = Rng.fromState(state.rngState); loadArena(state, rng, []); state.rngState = rng.state; },
     restoreCheckpoint: () => { const snap = loadCheckpoint(); if (!snap) return false; state = restoreFromSnapshot(snap); return true; },
+    enableTouchMode: () => { input.touchMode = true; },
     playerCount,
   };
   let acc = 0, last = performance.now(), fps = 0, frames = 0, fpsTimer = 0;
@@ -110,6 +136,7 @@ async function boot(): Promise<void> {
       }
     }
     renderer.render(state, elapsed);
+    syncTouchUi();
     if (hud) renderHud(hud, state, fps);
     if (modal && (state.phase !== lastModalPhase || state.gameOver)) {
       lastModalPhase = renderModal(modal, state, {

@@ -1,14 +1,55 @@
 import { emptyInputFrame, type InputFrame, type PlayerInput, type WorldState } from "../sim/types.js";
 
+/** Floating-stick math: deadzone 0.15, magnitude rescaled and clamped to 1 (mobile norms). */
+export function stickVector(dx: number, dy: number, radius = 55, deadzone = 0.15): { x: number; y: number } {
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return { x: 0, y: 0 };
+  const mag = Math.min(1, len / radius);
+  if (mag < deadzone) return { x: 0, y: 0 };
+  const scaled = (mag - deadzone) / (1 - deadzone);
+  return { x: (dx / len) * scaled, y: (dy / len) * scaled };
+}
+
 export class InputManager {
   private readonly keys = new Set<string>();
   mouseX = 0; mouseY = 0; mouseDown = false;
+  // Touch (phone) scheme: single floating stick + auto-aim/auto-fire, DASH/NUKE buttons.
+  touchMode = false;
+  private stickPointerId: number | null = null;
+  stickOrigin: { x: number; y: number } | null = null;
+  stickCurrent: { x: number; y: number } | null = null;
+  private stickVec = { x: 0, y: 0 };
+  private dashQueued = false; private nukeQueued = false;
+  queueDash(): void { this.dashQueued = true; }
+  queueNuke(): void { this.nukeQueued = true; }
   attach(): void {
     window.addEventListener("keydown", (e) => { this.keys.add(e.key.toLowerCase()); if (e.key === " ") e.preventDefault(); });
     window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
     window.addEventListener("mousemove", (e) => { this.mouseX = e.clientX; this.mouseY = e.clientY; });
     window.addEventListener("mousedown", () => { this.mouseDown = true; });
     window.addEventListener("mouseup", () => { this.mouseDown = false; });
+    window.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") this.touchMode = true;
+      if (!this.touchMode || this.stickPointerId !== null) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("button, input, label, #modal, #savebar")) return;
+      if (e.clientX > window.innerWidth * 0.55) return; // left zone is the stick; right side holds buttons
+      this.stickPointerId = e.pointerId;
+      this.stickOrigin = { x: e.clientX, y: e.clientY };
+      this.stickCurrent = { x: e.clientX, y: e.clientY };
+      this.stickVec = { x: 0, y: 0 };
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== this.stickPointerId || !this.stickOrigin) return;
+      this.stickCurrent = { x: e.clientX, y: e.clientY };
+      this.stickVec = stickVector(e.clientX - this.stickOrigin.x, e.clientY - this.stickOrigin.y);
+    });
+    const endStick = (e: PointerEvent): void => {
+      if (e.pointerId !== this.stickPointerId) return;
+      this.stickPointerId = null; this.stickOrigin = null; this.stickCurrent = null; this.stickVec = { x: 0, y: 0 };
+    };
+    window.addEventListener("pointerup", endStick);
+    window.addEventListener("pointercancel", endStick);
   }
   private padInto(out: PlayerInput, pad: Gamepad | null | undefined): void {
     if (!pad) return;
@@ -28,7 +69,16 @@ export class InputManager {
     const frame = emptyInputFrame(state.tick, state.players.length);
     const pads = typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : [];
     const p0 = frame.players[0]; const player0 = state.players[0];
-    if (p0 && player0) {
+    if (p0 && player0 && this.touchMode) {
+      // Phone scheme: stick moves, nearest enemy is auto-aimed and auto-fired (VS pattern).
+      p0.moveX = this.stickVec.x; p0.moveY = this.stickVec.y;
+      let target: (typeof state.enemies)[number] | undefined; let bestD = Number.POSITIVE_INFINITY;
+      for (const e of state.enemies) { if (e.hp <= 0) continue; const d = Math.hypot(e.x - player0.x, e.y - player0.y); if (d < bestD) { bestD = d; target = e; } }
+      if (target) { p0.aimX = target.x - player0.x; p0.aimY = target.y - player0.y; p0.fire = true; }
+      else { p0.aimX = p0.moveX; p0.aimY = p0.moveY; p0.fire = false; }
+      p0.dash = this.dashQueued; p0.nuke = this.nukeQueued;
+      this.dashQueued = false; this.nukeQueued = false;
+    } else if (p0 && player0) {
       p0.moveX = (this.keys.has("d") || this.keys.has("arrowright") ? 1 : 0) - (this.keys.has("a") || this.keys.has("arrowleft") ? 1 : 0);
       p0.moveY = (this.keys.has("s") || this.keys.has("arrowdown") ? 1 : 0) - (this.keys.has("w") || this.keys.has("arrowup") ? 1 : 0);
       const [wx, wy] = screenToWorld(this.mouseX, this.mouseY);
