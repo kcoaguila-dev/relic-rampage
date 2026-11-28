@@ -142,6 +142,12 @@ export class Renderer {
       if (p.downed) {
         g.circle(p.x, p.y, PLAYER_RADIUS).fill({ color: PALETTE.downed, alpha: 0.7 });
         this.fx.circle(p.x, p.y, 36).stroke({ width: 2, color, alpha: 0.35 });
+        // moveTo the arc's start point first: Pixi connects an arc to the path's
+        // current point, which is (0,0) on a freshly cleared Graphics — that
+        // connecting segment was the corner-to-player line on every death screen
+        // (solo death also sets downed=true, sim/step.ts). The gun barrel was
+        // innocent; two earlier fixes treated the wrong drawing call.
+        this.fx.moveTo(p.x, p.y - 36);
         this.fx.arc(p.x, p.y, 36, -Math.PI / 2, -Math.PI / 2 + (p.reviveProgressTicks / 150) * Math.PI * 2).stroke({ width: 6, color });
         continue;
       }
