@@ -18,7 +18,7 @@ export function spriteSource(path: string): string {
  * entity. Boot never waits on sprites: loadSprites() is fire-and-forget.
  */
 export type SpriteKey =
-  | "player" | "player2" | "player3" | "player4" | "swarmer" | "runner" | "spitter" | "brute" | "totem"
+  | "player" | "player2" | "player3" | "player4" | "swarmer" | "runner" | "spitter" | "brute" | "totem" | "charger" | "hexer"
   | "boss_act1" | "boss_act2" | "boss_act3"
   | "weapon_rifle" | "weapon_minigun" | "weapon_flamethrower" | "weapon_sawblade" | "weapon_railgun"
   | "gem" | "key" | "heart" | "nuke"
@@ -34,6 +34,8 @@ export const SPRITE_PATHS: Readonly<Record<SpriteKey, string>> = {
   spitter: "assets/sprites/spitter.png",
   brute: "assets/sprites/brute.png",
   totem: "assets/sprites/totem.png",
+  charger: "assets/sprites/charger.png",
+  hexer: "assets/sprites/hexer.png",
   boss_act1: "assets/sprites/boss_act1.png",
   boss_act2: "assets/sprites/boss_act2.png",
   boss_act3: "assets/sprites/boss_act3.png",
@@ -98,7 +100,7 @@ export function bossKeyForAct(actIndex: number): SpriteKey {
 
 export function spriteKeyForEnemy(kind: string, actIndex: number): SpriteKey | undefined {
   if (kind === "boss") return bossKeyForAct(actIndex);
-  if (kind === "swarmer" || kind === "runner" || kind === "spitter" || kind === "brute" || kind === "totem") return kind;
+  if (kind === "swarmer" || kind === "runner" || kind === "spitter" || kind === "brute" || kind === "totem" || kind === "charger" || kind === "hexer") return kind;
   if (kind === "mini") return "swarmer"; // a splitter's offspring reads as a baby swarmer
   return undefined; // splitter: distinct violet vector form (no sprite yet)
 }
