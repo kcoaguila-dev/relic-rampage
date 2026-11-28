@@ -1,13 +1,19 @@
 import type { WorldState } from "../sim/types.js";
 import { FATES } from "../data/fates.js";
 
+export function runSummaryHtml(state: WorldState): string {
+  const mins = Math.floor(state.tick / 3600); const secs = Math.floor((state.tick % 3600) / 60);
+  return `<p>Reached <b>Act ${state.actIndex}</b>, Arena ${state.arenaIndex + 1} · Survived ${mins}:${secs.toString().padStart(2, "0")}<br/>` +
+    `Kills <b>${state.shared.totalKills}</b> · Gems <b>${state.shared.totalGemsCollected}</b> · Score <b>${state.shared.score}</b></p>`;
+}
+
 export interface ModalActions { choosePortal: (choice: "next" | "fate" | "vault") => void; chooseFate: (fate: string) => void; }
 
 /** Renders portal / fate-temple overlays. Returns the phase rendered, so callers can skip redundant DOM writes. */
 export function renderModal(el: HTMLElement, state: WorldState, actions: ModalActions): string {
   if (state.gameOver) {
     el.style.display = "flex";
-    el.innerHTML = `<div class="card"><h2>RUN OVER</h2><p>Score ${state.shared.score} · Kills ${state.shared.totalKills} · Reached Act ${state.actIndex}, Arena ${state.arenaIndex + 1}</p><p>Refresh to start a new run — or use Continue to resume from your last Act checkpoint.</p></div>`;
+    el.innerHTML = `<div class="card"><h2>RUN OVER</h2>${runSummaryHtml(state)}<p>Refresh to start a new run — or use Continue to resume from your last Act checkpoint.</p></div>`;
     return "gameover";
   }
   if (state.phase === "portal_choice") {
@@ -21,7 +27,7 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
   }
   if (state.phase === "fate_temple") {
     el.style.display = "flex";
-    const buttons = state.fateOffers.map((f) => `<button data-fate="${f}"><b>${FATES[f].name}</b><br/><small>${FATES[f].description}</small></button>`).join("");
+    const buttons = state.fateOffers.map((f) => `<button data-fate="${f}"><b>${FATES[f].icon} ${FATES[f].name}</b><br/><small>${FATES[f].description}</small></button>`).join("");
     el.innerHTML = `<div class="card"><h2>Room of Fate</h2>${buttons}</div>`;
     el.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => actions.chooseFate(b.getAttribute("data-fate") ?? "")));
     return "fate_temple";

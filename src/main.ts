@@ -8,6 +8,7 @@ import { Rng } from "./sim/rng.js";
 import { renderModal } from "./ui/modals.js";
 import { restoreFromSnapshot } from "./sim/progression.js";
 import { clearCheckpoint, exportCheckpoint, importCheckpointFile, loadCheckpoint, saveCheckpoint } from "./ui/saveGame.js";
+import { applyPalette } from "./render/palette.js";
 import type { FateId } from "./sim/types.js";
 import { FIXED_DT, type SimEvent, type WorldState } from "./sim/types.js";
 import { Renderer } from "./render/renderer.js";
@@ -42,6 +43,23 @@ async function boot(): Promise<void> {
   const hud = document.getElementById("hud");
   const modal = document.getElementById("modal");
   let lastModalPhase = "";
+  // Settings: screen-shake slider + colorblind palette, persisted; F3 toggles the debug overlay
+  const settingsKey = "relic-rampage.settings.v1";
+  const settings = (() => { try { return JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as { shake?: number; colorblind?: boolean }; } catch { return {}; } })();
+  const shakeInput = document.getElementById("set-shake") as HTMLInputElement | null;
+  const cbInput = document.getElementById("set-colorblind") as HTMLInputElement | null;
+  const applySettings = (): void => {
+    const shake = Math.min(100, Math.max(0, Number(shakeInput?.value ?? settings.shake ?? 100)));
+    renderer.camera.shakeScale = shake / 100;
+    applyPalette(cbInput?.checked ?? settings.colorblind ? "colorblind" : "default");
+    try { localStorage.setItem(settingsKey, JSON.stringify({ shake, colorblind: cbInput?.checked ?? false })); } catch { /* noop */ }
+  };
+  if (shakeInput) shakeInput.value = String(settings.shake ?? 100);
+  if (cbInput) cbInput.checked = settings.colorblind ?? false;
+  shakeInput?.addEventListener("input", applySettings);
+  cbInput?.addEventListener("change", applySettings);
+  applySettings();
+  window.addEventListener("keydown", (e) => { if (e.key === "F3") { e.preventDefault(); renderer.debugOverlay = !renderer.debugOverlay; } });
   // Save bar wiring
   const btnContinue = document.getElementById("btn-continue") as HTMLButtonElement | null;
   const btnExport = document.getElementById("btn-export") as HTMLButtonElement | null;

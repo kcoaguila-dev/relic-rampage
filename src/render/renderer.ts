@@ -1,11 +1,13 @@
 import { Application, Container, Graphics } from "pixi.js";
-import { ARENA_HEIGHT, ARENA_WIDTH, type SimEvent, type WorldState } from "../sim/types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, TILE_SIZE, type SimEvent, type WorldState } from "../sim/types.js";
+import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
 import { PALETTE } from "./palette.js";
 import { Camera } from "./camera.js";
 
 interface Ghost { x: number; y: number; ttl: number; }
 
 export class Renderer {
+  debugOverlay = false;
   readonly app = new Application();
   readonly camera = new Camera();
   private readonly world = new Container();
@@ -24,6 +26,26 @@ export class Renderer {
     this.scale = Math.min(window.innerWidth / ARENA_WIDTH, window.innerHeight / ARENA_HEIGHT);
     this.offsetX = (window.innerWidth - ARENA_WIDTH * this.scale) / 2;
     this.offsetY = (window.innerHeight - ARENA_HEIGHT * this.scale) / 2;
+  }
+  /** F3 overlay: hitboxes for every entity + flow-field direction arrows per tile. */
+  private drawDebug(state: WorldState): void {
+    const g = this.gfx;
+    g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({ width: 2, color: 0xffffff, alpha: 0.35 });
+    for (const e of state.enemies) g.circle(e.x, e.y, e.radius).stroke({ width: 1, color: 0xffffff, alpha: 0.6 });
+    for (const p of state.players) g.circle(p.x, p.y, 20).stroke({ width: 1, color: 0xffffff, alpha: 0.8 });
+    for (const pr of state.projectiles) g.circle(pr.x, pr.y, 6).stroke({ width: 1, color: 0xffff00, alpha: 0.7 });
+    const dist = state.flowDistances;
+    if (dist.length === GRID_W * GRID_H) {
+      const nb: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+        const d = dist[ty * GRID_W + tx] ?? -1; if (d <= 0) continue;
+        let bx = 0, by = 0, bd = d;
+        for (const [dx, dy] of nb) { const nd = dist[(ty + dy) * GRID_W + (tx + dx)] ?? -1; if (nd >= 0 && nd < bd) { bd = nd; bx = dx; by = dy; } }
+        if (bx === 0 && by === 0) continue;
+        const cx = tx * TILE_SIZE + TILE_SIZE / 2, cy = ty * TILE_SIZE + TILE_SIZE / 2;
+        g.moveTo(cx, cy); g.lineTo(cx + bx * 14, cy + by * 14).stroke({ width: 1, color: 0x00e5ff, alpha: 0.35 });
+      }
+    }
   }
   screenToWorld(sx: number, sy: number): [number, number] {
     const s = this.viewScale || this.scale;
@@ -76,6 +98,7 @@ export class Renderer {
     g.rect(0, 0, ARENA_WIDTH, ARENA_HEIGHT).stroke({ width: 4, color: PALETTE.wall });
     // Dash ghost trail (render-side history)
     for (const p of state.players) if (p.iframeTicks > 0 && p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, ttl: 0.25 });
+    if (this.debugOverlay) this.drawDebug(state);
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const gh = this.ghosts[i]; if (!gh) continue; gh.ttl -= dtSeconds;
       if (gh.ttl <= 0) { this.ghosts.splice(i, 1); continue; }

@@ -1,2 +1,3 @@
 import { defineConfig } from "vite";
-export default defineConfig({ server: { host: "127.0.0.1", port: 5173 } });
+// Relative base so the same dist/ works on itch.io, GitHub Pages project sites, and local files.
+export default defineConfig({ base: "./", server: { host: "127.0.0.1", port: 5173 } });
