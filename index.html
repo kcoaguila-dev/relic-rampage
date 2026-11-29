@@ -166,10 +166,12 @@
     .title-btn{padding:8px 15px;font-size:13.5px;border-radius:11px}
     .chip{padding:4px 8px;font-size:11px}
     .title-hint{font-size:10px;margin-bottom:0}
-    /* The shop (and every wide modal) must also FIT a short landscape
-       screen: one row of four slim cards, small art and type, no
-       scrolling to reach NEXT ARENA. Width breakpoints alone missed
-       landscape phones — they are wide but short. */
+  }
+  /* The shop (and every wide modal) must FIT a phone screen with no
+     scrolling: one row of four slim cards, small art and type. Two
+     independent triggers — short OR narrow — because a landscape
+     phone is wide-but-short and either measurement must catch it. */
+  @media (max-height:560px), (max-width:950px){
     #modal .card{padding:12px 14px;gap:8px;max-height:calc(100dvh - 8px);overflow:hidden;box-sizing:border-box}
     #modal .card.wide{max-width:min(780px,98vw)}
     #modal .sign{font-size:15px;padding:5px 14px}
