@@ -385,6 +385,13 @@ async function boot(): Promise<void> {
         if (renderer.camera.isHitstopped(now)) { acc = 0; break; }
       }
     }
+    // Twin-stick mouse reticle: the cursor's world position while actually
+    // playing (hidden on touch, at the title, while paused, on game over,
+    // and behind the shop/victory modals, where the DOM cursor returns).
+    renderer.aimReticle = !titleOpen && !paused && !input.touchMode && !state.gameOver
+      && (state.phase === "combat" || state.phase === "loot_vacuum" || state.phase === "bonus_vault")
+      ? (() => { const [wx, wy] = renderer.screenToWorld(input.mouseX, input.mouseY); return { x: wx, y: wy }; })()
+      : null;
     renderer.render(state, elapsed);
     // Hurt vignette: a red flash on damage + a breathing pulse under 30 HP.
     hurtFlash = Math.max(0, hurtFlash - elapsed * 2.4);
@@ -430,7 +437,15 @@ async function boot(): Promise<void> {
       noteRunEnd({ score: state.shared.score, ticks: state.tick, won: state.campaignWon, heroKey: playerKeyFor(0), actIndex: state.actIndex });
     }
     if (state.campaignWon && state.actIndex > endlessActTracked) { endlessActTracked = state.actIndex; noteEndlessAct(state.actIndex); }
-    if (modal && (state.phase !== lastModalPhase || state.gameOver)) {
+    // Render the modal ONCE per distinct screen. The key must use the same
+    // vocabulary renderModal returns ("gameover" is a render-only screen,
+    // never a sim phase): comparing state.phase against it re-rendered the
+    // game-over card every frame, replacing the button nodes ~60x/s so a
+    // real click (down+up on the same node) could never land — NEW RUN and
+    // RETRY were unclickable. Records are noted above, before this render,
+    // so the single render already carries the correct ★ NEW BEST state.
+    const modalKey = state.gameOver ? "gameover" : state.phase;
+    if (modal && modalKey !== lastModalPhase) {
       lastModalPhase = renderModal(modal, state, {
         shopBuy: (i) => { if (online?.session) online.choose({ cmd: "shop", value: `buy:${i}` }); else window.__GAME_DEBUG__?.shopBuy(i); lastModalPhase = ""; },
         shopReroll: () => { if (online?.session) online.choose({ cmd: "shop", value: "reroll" }); else window.__GAME_DEBUG__?.shopReroll(); lastModalPhase = ""; },

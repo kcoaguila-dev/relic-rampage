@@ -88,6 +88,10 @@ export class Renderer {
   private floorTile: TilingSprite | null = null;
   private lastArenaKey = "";
   scale = 1; offsetX = 0; offsetY = 0;
+  /** Mouse aim reticle in world coordinates (twin-stick), set by main each
+   *  frame; null hides it. The OS cursor is hidden over the canvas, so this
+   *  crosshair IS the cursor during play — the twin-stick genre norm. */
+  aimReticle: { x: number; y: number } | null = null;
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ background: PALETTE.floor, antialias: true, resizeTo: window });
     parent.appendChild(this.app.canvas);
@@ -515,6 +519,19 @@ export class Renderer {
         this.fx.circle(p.x, p.y, 26).fill({ color: 0xffffff, alpha: 0.45 * (flashLeft / 4) });
         this.playerFlash.set(p.id, flashLeft - 1);
       }
+    }
+    // Aim reticle: drawn last, on the top layer. Sizes are divided by the
+    // view scale so the crosshair is a constant size on screen at any zoom.
+    if (this.aimReticle) {
+      const s = this.viewScale || this.scale || 1;
+      const { x, y } = this.aimReticle;
+      const r = 10 / s, gap = 4 / s, len = 6 / s, w = 2 / s;
+      this.fx.circle(x, y, r).stroke({ width: w, color: 0x0b0d14, alpha: 0.85 });
+      this.fx.circle(x, y, r).stroke({ width: w * 0.55, color: 0xffd60a, alpha: 0.95 });
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        this.fx.moveTo(x + dx * (r + gap), y + dy * (r + gap)).lineTo(x + dx * (r + gap + len), y + dy * (r + gap + len)).stroke({ width: w, color: 0xffd60a, alpha: 0.95 });
+      }
+      this.fx.circle(x, y, 1.6 / s).fill({ color: 0xffd60a, alpha: 0.95 });
     }
     this.endSprites();
   }

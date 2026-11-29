@@ -5,7 +5,7 @@ import { fateTargetPlayer, rerollCost, VAULT_PRICE } from "../sim/shop.js";
 import { getLastRunEnd, loadRecords } from "./records.js";
 import { FATE_IDS } from "../data/fates.js";
 import { fateIconImg, playerKeyFor, spriteImg } from "../render/sprites.js";
-import { fmtScore, peakMultiplierOf } from "./hud.js";
+import { fmtScore } from "./hud.js";
 
 export function runSummaryHtml(state: WorldState): string {
   const mins = Math.floor(state.tick / 3600); const secs = Math.floor((state.tick % 3600) / 60);
@@ -43,7 +43,7 @@ function runEndHtml(state: WorldState, actions: ModalActions): string {
     `<div class="runend-stats">` +
     `<div><span class="lbl">SCORE:</span> ${fmtScore(state.shared.score)}${getLastRunEnd()?.isBestScore ? ` <span style="color:var(--gold)\">★ NEW BEST</span>` : ``}</div>` +
     `<div><span class="lbl">BEST:</span> ${fmtScore(loadRecords().bestScore)} · 🏆 CLEARS: ${loadRecords().clears}</div>` +
-    `<div><span class="lbl">PEAK MULT:</span> ${peakMultiplierOf(state)}x</div>` +
+    `` +
     `<div><span class="lbl">KILLS:</span> ${state.shared.totalKills}</div>` +
     fates +
     `<div style="font-size:11.5px;font-weight:500;opacity:.75">Survived ${mins}:${secs.toString().padStart(2, "0")} · Gems collected ${state.shared.totalGemsCollected}</div>` +
