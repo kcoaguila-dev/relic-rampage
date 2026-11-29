@@ -293,7 +293,7 @@ async function boot(): Promise<void> {
   };
   window.__GAME_DEBUG__ = {
     getState: () => state,
-    step: (n = 1) => { const all: SimEvent[] = []; for (let i = 0; i < n; i++) all.push(...stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)))); return all; },
+    step: (n = 1) => { const all: SimEvent[] = []; for (let i = 0; i < n; i++) all.push(...stepWorld(state, input.poll(state))); return all; },
     pause: () => { setPaused(true); }, resume: () => { setPaused(false); },
     dumpSnapshot: () => toSnapshot(state), hash: () => hashWorld(state),
     spawnEnemy: (kind, x, y) => { spawnEnemy(state, kind || "swarmer", x, y); },
@@ -350,14 +350,14 @@ async function boot(): Promise<void> {
           // Online: the lockstep session owns the world; feed it player 1's
           // input and render whatever it steps (0+ ticks after a stall).
           state = online.session.state;
-          const frame = input.poll(state, (x, y) => renderer.screenToWorld(x, y));
+          const frame = input.poll(state);
           const p0 = frame.players[0];
           events = p0 ? online.tick(p0) : [];
           state = online.session.state; // a resync may have replaced the world mid-tick
         } else if (online) {
           events = []; // in the lobby — the placeholder world stays frozen
         } else {
-          events = stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)));
+          events = stepWorld(state, input.poll(state));
         }
         renderer.handleEvents(events, now, state);
         if (events.some((e) => e.type === "PLAYER_HURT")) hurtFlash = 1;

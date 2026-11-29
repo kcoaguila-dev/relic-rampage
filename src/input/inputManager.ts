@@ -32,7 +32,8 @@ export class InputManager {
   /** Alt-tab / tab-hide safety: never leave movement or fire stuck on. */
   clearTransient(): void { this.keys.clear(); this.mouseDown = false; this.stickPointerId = null; this.stickOrigin = null; this.stickCurrent = null; this.stickVec = { x: 0, y: 0 }; }
   mouseX = 0; mouseY = 0; mouseDown = false;
-  // Touch (phone) scheme: single floating stick + auto-aim/auto-fire, DASH/NUKE buttons.
+  // Touch (phone): single floating stick for movement + DASH/NUKE buttons.
+  // Aiming/firing is NOT device-specific — see applyAutoCombat.
   touchMode = false;
   private stickPointerId: number | null = null;
   stickOrigin: { x: number; y: number } | null = null;
@@ -79,14 +80,12 @@ export class InputManager {
     window.addEventListener("pointerup", endStick);
     window.addEventListener("pointercancel", endStick);
   }
+  /** Movement + buttons from a pad. Aim/fire are NOT read from the pad (or
+   *  any device): applyAutoCombat derives them uniformly for everyone. */
   private padInto(out: PlayerInput, pad: Gamepad | null | undefined): void {
     if (!pad) return;
     const dead = (v: number): number => (Math.abs(v) < 0.18 ? 0 : v);
     out.moveX = dead(pad.axes[0] ?? 0); out.moveY = dead(pad.axes[1] ?? 0);
-    const ax = dead(pad.axes[2] ?? 0), ay = dead(pad.axes[3] ?? 0);
-    if (ax !== 0 || ay !== 0) { out.aimX = ax; out.aimY = ay; }
-    else if (out.moveX !== 0 || out.moveY !== 0) { out.aimX = out.moveX; out.aimY = out.moveY; }
-    out.fire = (pad.buttons[7]?.value ?? 0) > 0.3 || (pad.buttons[0]?.pressed ?? false);
     out.dash = (pad.buttons[5]?.pressed ?? false) || (pad.buttons[4]?.pressed ?? false) || (pad.buttons[1]?.pressed ?? false);
     out.nuke = pad.buttons[2]?.pressed ?? false;
     out.interact = pad.buttons[3]?.pressed ?? false;
@@ -106,27 +105,43 @@ export class InputManager {
     return false;
   }
 
-  /** Player 1: keyboard+mouse (gamepad 1 can also drive P1 when no keys/mouse are used).
-   *  Players 2-4: gamepads 1-3 (plan: Keyboard+Mouse + up to 3 Gamepads). */
-  poll(state: WorldState, screenToWorld: (sx: number, sy: number) => [number, number]): InputFrame {
+  /** The ONE combat scheme, identical on every platform (Kazuo's call:
+   *  the phone scheme becomes the game's scheme — PC included). Devices
+   *  only MOVE their hero (and dash/nuke/interact); aiming and firing are
+   *  derived here, uniformly:
+   *  - aim tracks the nearest living enemy within 560px;
+   *  - STOP-TO-SHOOT: fire only while the hero's own move input is (near)
+   *    neutral (< 0.25). Movement is defense; damage requires committing
+   *    to a spot. Always-fire auto-aim played the game by itself — perfect
+   *    aim, perfect uptime, zero decisions — and manual mouse aim made PC
+   *    a different, easier game than the phone. Neither survives: one
+   *    ruleset, tuned once, everywhere (the survivors-like lesson).
+   *  Aim keeps tracking while moving, so fire starts the instant the
+   *  player stops. With no enemy in range the hero faces its movement. */
+  private applyAutoCombat(state: WorldState, frame: InputFrame): void {
+    for (let i = 0; i < frame.players.length; i++) {
+      const out = frame.players[i]; const me = state.players[i];
+      if (!out || !me) continue;
+      let target: (typeof state.enemies)[number] | undefined; let bestD = Number.POSITIVE_INFINITY;
+      for (const e of state.enemies) { if (e.hp <= 0) continue; const d = Math.hypot(e.x - me.x, e.y - me.y); if (d < bestD) { bestD = d; target = e; } }
+      if (target && bestD <= 560) {
+        out.aimX = target.x - me.x; out.aimY = target.y - me.y;
+        out.fire = Math.hypot(out.moveX, out.moveY) < 0.25;
+      } else {
+        out.aimX = out.moveX; out.aimY = out.moveY;
+        out.fire = false;
+      }
+    }
+  }
+
+  /** Player 1 movement: keyboard (gamepad 1 can also drive P1 in 1P when it
+   *  owns the latch) or the touch stick. Players 2-4: gamepads 1-3. */
+  poll(state: WorldState): InputFrame {
     const frame = emptyInputFrame(state.tick, state.players.length);
     const pads: readonly (Gamepad | null)[] = this.padsOverride ?? (typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : []);
     const p0 = frame.players[0]; const player0 = state.players[0];
     if (p0 && player0 && this.touchMode) {
-      // Phone scheme (Archero pattern, not VS): one-thumb stick, auto-aim at
-      // the nearest enemy within 560px — but STOP-TO-SHOOT: the hero fires
-      // only while the stick is (near) neutral. Always-fire auto-aim played
-      // the game by itself (perfect aim, perfect uptime, zero decisions —
-      // Kazuo cleared arenas standing still and called it cheating, fairly).
-      // Now movement is defense and damage requires committing to a spot:
-      // reposition, stop, volley, move again. Aim keeps tracking the target
-      // while moving, so fire starts the instant the stick is released.
       p0.moveX = this.stickVec.x; p0.moveY = this.stickVec.y;
-      let target: (typeof state.enemies)[number] | undefined; let bestD = Number.POSITIVE_INFINITY;
-      for (const e of state.enemies) { if (e.hp <= 0) continue; const d = Math.hypot(e.x - player0.x, e.y - player0.y); if (d < bestD) { bestD = d; target = e; } }
-      const stickNeutral = Math.hypot(this.stickVec.x, this.stickVec.y) < 0.25;
-      if (target && bestD <= 560) { p0.aimX = target.x - player0.x; p0.aimY = target.y - player0.y; p0.fire = stickNeutral; }
-      else { p0.aimX = p0.moveX; p0.aimY = p0.moveY; p0.fire = false; }
       p0.dash = this.dashQueued; p0.nuke = this.nukeQueued;
       this.dashQueued = false; this.nukeQueued = false;
     } else if (p0 && player0) {
@@ -138,9 +153,6 @@ export class InputManager {
       }
       p0.moveX = (this.keys.has("d") || this.keys.has("arrowright") ? 1 : 0) - (this.keys.has("a") || this.keys.has("arrowleft") ? 1 : 0);
       p0.moveY = (this.keys.has("s") || this.keys.has("arrowdown") ? 1 : 0) - (this.keys.has("w") || this.keys.has("arrowup") ? 1 : 0);
-      const [wx, wy] = screenToWorld(this.mouseX, this.mouseY);
-      p0.aimX = wx - player0.x; p0.aimY = wy - player0.y;
-      p0.fire = this.mouseDown;
       p0.dash = this.keys.has("shift") || this.keys.has(" ");
       p0.nuke = this.keys.has("q");
       p0.interact = this.keys.has("e");
@@ -152,6 +164,7 @@ export class InputManager {
     for (let i = 1; i < frame.players.length; i++) {
       const out = frame.players[i]; if (out) this.padInto(out, pads[i - 1]);
     }
+    this.applyAutoCombat(state, frame);
     return frame;
   }
 }
