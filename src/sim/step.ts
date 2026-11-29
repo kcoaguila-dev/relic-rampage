@@ -28,7 +28,7 @@ export function createWorld(seed: number, playerCount = 1, startingFates?: reado
     dashBufferTicks: 0, dashTicks: 0, dashDirX: 1, dashDirY: 0, fireCooldownTicks: 0,
     lastDashTick: -9999, hitCounter: 0, droneCooldownTicks: 0, droneFireTicks: 0,
     downed: false, reviveProgressTicks: 0, dashInputPrev: false,
-    baseWeaponTier: 1, fates: [], nukes: 1, shields: 1, // one starting Life (the Death-Defiance-style charge in p.shields)
+    baseWeaponTier: 1, fates: [], nukes: 1, shields: 0, // Lives (p.shields) are EARNED — boss bounties and the shop; runs start with none (Kazuo's call: meaner)
     tempWeaponId: null, tempWeaponBattery: 0,
   }));
   const state: WorldState = {

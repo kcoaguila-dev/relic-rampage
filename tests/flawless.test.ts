@@ -34,7 +34,7 @@ describe("hitless arena clear (FLAWLESS_CLEAR)", () => {
     const evs = stepWorld(s, idle(s));
     expect(evs.some((e) => e.type === "FLAWLESS_CLEAR")).toBe(false);
     expect(s.shared.gems).toBe(0);
-    expect(s.players[0]?.shields).toBe(1); // only the starting Life, untouched
+    expect(s.players[0]?.shields).toBe(0); // no Life granted, and runs start with none
   });
 });
 
@@ -44,10 +44,10 @@ describe("lives (boss bounty)", () => {
     s.arenaIndex = 7; // BOSS_ARENA_INDEX
     s.wavePlan = []; s.wavePlanIndex = 0;
     const p = s.players[0]; if (!p) throw new Error("player");
-    expect(p.shields).toBe(1); // the starting Life
+    expect(p.shields).toBe(0); // runs start with no Lives — this one is earned
     const evs = stepWorld(s, idle(s));
     expect(evs.some((e) => e.type === "LIFE_EARNED")).toBe(true);
-    expect(p.shields).toBe(2);
+    expect(p.shields).toBe(1);
   });
   it("the boss Life grant respects the cap of 3", () => {
     const s = createWorld(42, 1);
