@@ -1,9 +1,10 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, FIXED_DT, type EnemyState, type InputFrame, type PlayerState, type SimEvent, type TrapState, type WorldState, PLAYER_RADIUS, PROJECTILE_RADIUS, trapPhaseAt } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, FIXED_DT, type EnemyState, type InputFrame, type PlayerState, type SimEvent, type TrapState, type WorldState, PLAYER_RADIUS, PROJECTILE_RADIUS, onRunePad, trapPhaseAt } from "./types.js";
 import { SpatialHash, type HashEntity } from "./spatialHash.js";
 import { flowDirection, resolveObstacleCollision } from "./flowField.js";
 import { baseWeaponStats, TEMP_WEAPONS, type WeaponStats } from "../data/weapons.js";
 import { ENEMIES } from "../data/enemies.js";
 import { MAX_ENEMY_PROJECTILES, enrageSpeedMultiplier } from "./waveDirector.js";
+import { dropPickup } from "./economy.js";
 import type { Rng } from "./rng.js";
 
 export const RIFLE_DAMAGE = 10;
@@ -76,7 +77,10 @@ export function stepFiring(state: WorldState, input: InputFrame, rng: Rng, event
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = input.players[i];
     if (!p || !inp || p.downed) continue;
-    if (p.fireCooldownTicks > 0) p.fireCooldownTicks--;
+    // Consecrated rune pad: +25% fire rate while standing on one (the
+    // cooldown drains 1.25x — fractional ticks are already the norm here,
+    // cf. the temp-weapon battery).
+    if (p.fireCooldownTicks > 0) p.fireCooldownTicks = Math.max(0, p.fireCooldownTicks - (onRunePad(state, p.x, p.y) ? 1.25 : 1));
     if (p.tempWeaponId && p.tempWeaponBattery > 0) {
       p.tempWeaponBattery = Math.max(0, p.tempWeaponBattery - 0.35 / 60);
       if (p.tempWeaponBattery === 0) expireTempWeapon(p, events);
@@ -232,7 +236,7 @@ function combatScratch(state: WorldState): CombatScratch {
   return s;
 }
 
-export function stepCombat(state: WorldState, events: SimEvent[]): void {
+export function stepCombat(state: WorldState, events: SimEvent[], rng: Rng): void {
   const { hash, scratch } = combatScratch(state);
   hash.rebuild(state.enemies.filter((e) => e.hp > 0));
   for (const pr of state.projectiles) {
@@ -257,8 +261,17 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
         cover.hp -= pr.damage;
         if (cover.hp <= 0) {
           const boom = cover.explosive === true ? { x: cover.x + cover.w / 2, y: cover.y + cover.h / 2 } : null;
+          const cxm = cover.x + cover.w / 2, cym = cover.y + cover.h / 2;
           state.obstacles.splice(coverIdx, 1); state.flowTick = -999;
           if (boom) detonateBarrel(state, events, boom.x, boom.y, state.players[pr.ownerId]);
+          else {
+            // Smashed crates spill micro-loot: 1-2 gems, ~5% a heart.
+            // (Urns pay in AoE instead — the detonation above.)
+            events.push({ type: "CRATE_SMASHED", x: cxm, y: cym });
+            const gems = 1 + (rng.nextFloat() < 0.5 ? 1 : 0);
+            for (let gi = 0; gi < gems; gi++) dropPickup(state, "gem", cxm + rng.range(-14, 14), cym + rng.range(-14, 14), 1);
+            if (rng.nextFloat() < 0.05) dropPickup(state, "heart", cxm, cym, 30);
+          }
         }
       }
       pr.lifeTicks = 0; continue;

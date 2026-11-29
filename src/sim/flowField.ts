@@ -75,7 +75,18 @@ export function resolveObstacleCollision(x: number, y: number, radius: number, o
     const dx = nx - closestX, dy = ny - closestY; const d2 = dx * dx + dy * dy;
     if (d2 < radius * radius) {
       if (d2 > 0.0001) { const d = Math.sqrt(d2); nx = closestX + (dx / d) * radius; ny = closestY + (dy / d) * radius; }
-      else { ny = o.y - radius; }
+      else {
+        // Centre inside the rect: eject through the NEAREST face. The old
+        // always-up ejection could push an entity out through the far
+        // side of a thick wall (e.g. strand a player outside the arena's
+        // perimeter ring after an arena transition dropped a wall on them).
+        const dl = nx - o.x, dr = o.x + o.w - nx, dt2 = ny - o.y, db = o.y + o.h - ny;
+        const m = Math.min(dl, dr, dt2, db);
+        if (m === dl) nx = o.x - radius;
+        else if (m === dr) nx = o.x + o.w + radius;
+        else if (m === dt2) ny = o.y - radius;
+        else ny = o.y + o.h + radius;
+      }
     }
   }
   return [nx, ny];

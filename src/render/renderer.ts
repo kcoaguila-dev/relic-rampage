@@ -1,5 +1,5 @@
 import { Application, Container, Graphics, Sprite, Text, TilingSprite, type Texture } from "pixi.js";
-import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE, trapPhaseAt, type SimEvent, type WorldState } from "../sim/types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, BOSS_ARENA_INDEX, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE, trapPhaseAt, type SimEvent, type WorldState } from "../sim/types.js";
 import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
 import { hexerShieldTarget } from "../sim/combat.js";
 import { PALETTE, isColorblindActive } from "./palette.js";
@@ -76,6 +76,46 @@ export class Renderer {
     f.t.alpha = 1;
     f.t.visible = true;
     f.ttl = ttl; f.max = ttl; f.vy = -66;
+  }
+
+  /** Seeded floor storytelling (cracked flagstones + rubble), generated
+   *  once per (seed, act, arena) and cached — deterministic, render-only,
+   *  placed inside the playable inset, clear of obstacles/traps/pads and
+   *  the centre spawn. */
+  private decorKey = "";
+  private decor: { x: number; y: number; kind: number; rot: number; s: number }[] = [];
+  private buildDecor(state: WorldState): void {
+    const key = `${state.seed}:${state.actIndex}:${state.arenaIndex}`;
+    if (key === this.decorKey) return;
+    this.decorKey = key;
+    let h = (state.seed ^ Math.imul(state.actIndex, 0x9e3779b9) ^ Math.imul(state.arenaIndex + 1, 0x85ebca6b)) >>> 0;
+    const rnd = (): number => { h = (h + 0x6d2b79f5) >>> 0; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const inset = state.arenaIndex === BOSS_ARENA_INDEX ? 48 : 144;
+    const items: typeof this.decor = [];
+    let attempts = 0;
+    while (items.length < 30 && attempts < 240) {
+      attempts++;
+      let x: number, y: number;
+      if (rnd() < 0.45) {
+        // Hug a wall or corner of the playable bounds.
+        const edge = Math.floor(rnd() * 4);
+        const along = rnd();
+        const off = 54 + rnd() * 130;
+        if (edge === 0) { x = inset + 40 + along * (ARENA_WIDTH - 2 * inset - 80); y = inset + off; }
+        else if (edge === 1) { x = inset + 40 + along * (ARENA_WIDTH - 2 * inset - 80); y = ARENA_HEIGHT - inset - off; }
+        else if (edge === 2) { x = inset + off; y = inset + 40 + along * (ARENA_HEIGHT - 2 * inset - 80); }
+        else { x = ARENA_WIDTH - inset - off; y = inset + 40 + along * (ARENA_HEIGHT - 2 * inset - 80); }
+      } else {
+        x = inset + 40 + rnd() * (ARENA_WIDTH - 2 * inset - 80);
+        y = inset + 40 + rnd() * (ARENA_HEIGHT - 2 * inset - 80);
+      }
+      if (Math.hypot(x - ARENA_WIDTH / 2, y - ARENA_HEIGHT / 2) < 110) continue;
+      if (state.obstacles.some((o) => x > o.x - 14 && x < o.x + o.w + 14 && y > o.y - 14 && y < o.y + o.h + 14)) continue;
+      if (state.traps.some((t) => x > t.x - 10 && x < t.x + t.w + 10 && y > t.y - 10 && y < t.y + t.h + 10)) continue;
+      if (state.runePads.some((p) => Math.hypot(x - p.x, y - p.y) < p.radius + 16)) continue;
+      items.push({ x, y, kind: rnd() < 0.55 ? 0 : 1, rot: rnd() * Math.PI, s: 0.7 + rnd() * 0.6 });
+    }
+    this.decor = items;
   }
 
   private spawnKillParticles(x: number, y: number, color: number): void {
@@ -184,6 +224,7 @@ export class Renderer {
         if (en) this.spawnFloater(en.x + (Math.random() * 22 - 11), en.y - en.radius - 8, String(Math.round(e.damage)), 21, 0xffffff, 0.55);
       }
       if (e.type === "CHAIN_ARC") this.arcs.push({ x1: e.fromX, y1: e.fromY, x2: e.toX, y2: e.toY, ttl: 0.13, max: 0.13 });
+      if (e.type === "CRATE_SMASHED") { this.spawnKillParticles(e.x, e.y, 0x9a6a3f); this.spawnKillParticles(e.x, e.y, 0x6f4a2c); }
       if (e.type === "PLAYER_HURT") this.camera.addTrauma(0.45);
       if (e.type === "BOSS_ENRAGE") { this.camera.addTrauma(0.7); this.camera.hitstop(30, now); }
       if (e.type === "PLAYER_DASH") this.camera.addTrauma(0.12);
@@ -208,12 +249,23 @@ export class Renderer {
         g.poly([d.x - 3 * c, d.y - 3 * s, d.x + 3 * c, d.y + 3 * s, d.x + 3 * c - s, d.y + 3 * s + c, d.x - 3 * c - s, d.y - 3 * s + c])
           .fill({ color: PALETTE.multiplier, alpha: 0.75 });
       } else if (d.kind === "splat") {
-        const r = 9 + (d.seed % 7);
-        g.circle(d.x, d.y, r).fill({ color: PALETTE.enemy, alpha: 0.28 });
-        g.circle(d.x + (d.seed % 13) - 6, d.y + (d.seed % 11) - 5, r * 0.45).fill({ color: PALETTE.enemy, alpha: 0.22 });
+        // Kill splats are FLOOR STAINS, not signals: dark muted maroon
+        // in small irregular pixel clusters (seeded chunks), never the
+        // bright smooth red discs that read as enemy bullets.
+        let h = (d.seed * 2654435761) >>> 0;
+        const rnd = (): number => { h = (h + 0x6d2b79f5) >>> 0; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+        for (let k = 0; k < 7; k++) {
+          const ox = (rnd() - 0.5) * 20, oy = (rnd() - 0.5) * 16, sz = 2 + rnd() * 4;
+          g.rect(d.x + ox - sz / 2, d.y + oy - sz / 2, sz, sz).fill({ color: 0x4a1622, alpha: 0.25 + rnd() * 0.07 });
+        }
       } else {
-        g.circle(d.x, d.y, 46 + (d.seed % 17)).fill({ color: 0x05060a, alpha: 0.5 });
-        g.circle(d.x, d.y, 26).fill({ color: 0x05060a, alpha: 0.45 });
+        // Scorch craters: near-black irregular clusters, kept faint.
+        let h = (d.seed * 2246822519) >>> 0;
+        const rnd = (): number => { h = (h + 0x6d2b79f5) >>> 0; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+        for (let k = 0; k < 6; k++) {
+          const ox = (rnd() - 0.5) * 44, oy = (rnd() - 0.5) * 36, r = 7 + rnd() * 12;
+          g.circle(d.x + ox, d.y + oy, r).fill({ color: 0x10131c, alpha: 0.26 + rnd() * 0.06 });
+        }
       }
     }
   }
@@ -285,58 +337,108 @@ export class Renderer {
       for (let y = 0; y <= ARENA_HEIGHT; y += 48) { g.moveTo(0, y); g.lineTo(ARENA_WIDTH, y); }
       g.stroke();
     }
-    // Temple perimeter framing + center landmark (render-only dressing):
-    // a stone-and-brass trim inside the arena border, soft flickering
-    // brazier glows in the corners, and a faint carved rune circle at the
-    // center — every arena feels grounded without competing with bullets.
+    // Floor storytelling: seeded cracked flagstones and rubble (cached
+    // per arena by buildDecor) — visual only, never blocks or collides.
+    this.buildDecor(state);
+    for (const d of this.decor) {
+      if (d.kind === 0) {
+        const r = 15 * d.s;
+        g.rect(d.x - r, d.y - r, r * 2, r * 2).stroke({ width: 1, color: 0x0d0f16, alpha: 0.35 });
+        const c = Math.cos(d.rot), sn = Math.sin(d.rot);
+        g.moveTo(d.x - c * r, d.y - sn * r).lineTo(d.x + c * r * 0.4, d.y + sn * r * 0.4).stroke({ width: 1, color: 0x0d0f16, alpha: 0.5 });
+        g.moveTo(d.x - sn * r * 0.7, d.y + c * r * 0.7).lineTo(d.x + sn * r * 0.5, d.y - c * r * 0.5).stroke({ width: 1, color: 0x0d0f16, alpha: 0.45 });
+      } else {
+        g.circle(d.x, d.y, 5 * d.s).fill({ color: 0x3a4157, alpha: 0.55 });
+        g.circle(d.x + 7 * d.s, d.y + 3 * d.s, 3.6 * d.s).fill({ color: 0x2b3245, alpha: 0.55 });
+        g.circle(d.x - 6 * d.s, d.y + 4 * d.s, 3 * d.s).fill({ color: 0x454e6b, alpha: 0.5 });
+      }
+    }
+    // Temple perimeter framing (render-only dressing): a stone-and-brass
+    // trim at the arena edge, and an act-specific center floor mosaic.
     g.rect(0, 0, ARENA_WIDTH, 10).fill({ color: 0x232838, alpha: 0.9 });
     g.rect(0, ARENA_HEIGHT - 10, ARENA_WIDTH, 10).fill({ color: 0x232838, alpha: 0.9 });
     g.rect(0, 0, 10, ARENA_HEIGHT).fill({ color: 0x232838, alpha: 0.9 });
     g.rect(ARENA_WIDTH - 10, 0, 10, ARENA_HEIGHT).fill({ color: 0x232838, alpha: 0.9 });
     g.rect(10, 10, ARENA_WIDTH - 20, ARENA_HEIGHT - 20).stroke({ width: 2, color: 0xc9a227, alpha: 0.45 });
-    for (const [bx, by] of [[28, 28], [ARENA_WIDTH - 28, 28], [28, ARENA_HEIGHT - 28], [ARENA_WIDTH - 28, ARENA_HEIGHT - 28]] as const) {
-      const flick = 0.85 + 0.15 * Math.sin(state.tick / 7 + bx * 0.7 + by * 1.3);
-      g.circle(bx, by, 30).fill({ color: 0xff9f1c, alpha: 0.10 * flick });
-      g.circle(bx, by, 17).fill({ color: 0xffb703, alpha: 0.16 * flick });
-      g.circle(bx, by, 5).fill({ color: 0xffd60a, alpha: 0.8 });
+    // Corner braziers sit ON the perimeter wall corners (fx layer, so the
+    // wall never paints over them): dark iron bowl, rim, and a flickering
+    // two-tone flame inside a warm glow.
+    const wallInset = state.arenaIndex === BOSS_ARENA_INDEX ? 48 : 144;
+    const wallBottomY = ARENA_HEIGHT - wallInset - 24 + wallInset / 2; // centre of the bottom wall band (the ring closes 24px shy of the edge — see perimeterObstacles)
+    for (const [bx, by] of [[wallInset / 2, wallInset / 2], [ARENA_WIDTH - wallInset / 2, wallInset / 2], [wallInset / 2, wallBottomY], [ARENA_WIDTH - wallInset / 2, wallBottomY]] as const) {
+      const flick = 0.82 + 0.18 * Math.sin(state.tick / 6 + bx * 0.7 + by * 1.3);
+      this.fx.circle(bx, by, 30).fill({ color: 0xff9f1c, alpha: 0.28 * flick });
+      this.fx.circle(bx, by, 17).fill({ color: 0xffb703, alpha: 0.30 * flick });
+      this.fx.circle(bx, by + 3, 9).fill({ color: 0x14161f, alpha: 1 });
+      this.fx.rect(bx - 10, by + 1, 20, 3).fill({ color: 0x232838, alpha: 1 });
+      this.fx.circle(bx, by - 4 - 2 * flick, 4.6).fill({ color: 0xff7b1c, alpha: 0.9 });
+      this.fx.circle(bx, by - 6 - 3 * flick, 2.8).fill({ color: 0xffd60a, alpha: 0.95 });
     }
+    // Center floor mosaic, one per act (Endless cycles the three):
+    // Act 1 Temple Brass, Act 2 Venom Grates, Act 3 Obsidian Sigils.
     const rcx = ARENA_WIDTH / 2, rcy = ARENA_HEIGHT / 2;
-    g.circle(rcx, rcy, 185).stroke({ width: 2, color: 0xc9a227, alpha: 0.10 });
-    g.circle(rcx, rcy, 150).stroke({ width: 1, color: 0xc9a227, alpha: 0.08 });
-    for (let k = 0; k < 8; k++) {
-      const a = (k * Math.PI) / 4 + Math.PI / 8;
-      g.moveTo(rcx + Math.cos(a) * 150, rcy + Math.sin(a) * 150).lineTo(rcx + Math.cos(a) * 185, rcy + Math.sin(a) * 185).stroke({ width: 2, color: 0xc9a227, alpha: 0.10 });
+    const mosaicAct = ((state.actIndex - 1) % 3) + 1;
+    if (mosaicAct === 1) {
+      g.circle(rcx, rcy, 185).stroke({ width: 2, color: 0xc9a227, alpha: 0.22 });
+      g.circle(rcx, rcy, 150).stroke({ width: 1, color: 0xc9a227, alpha: 0.15 });
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4 + Math.PI / 8;
+        g.moveTo(rcx + Math.cos(a) * 150, rcy + Math.sin(a) * 150).lineTo(rcx + Math.cos(a) * 185, rcy + Math.sin(a) * 185).stroke({ width: 2, color: 0xc9a227, alpha: 0.22 });
+      }
+    } else if (mosaicAct === 2) {
+      const vc = 0x84cc16;
+      g.rect(rcx - 150, rcy - 150, 300, 300).stroke({ width: 2, color: vc, alpha: 0.22 });
+      g.rect(rcx - 105, rcy - 105, 210, 210).stroke({ width: 1, color: vc, alpha: 0.15 });
+      for (let i = -3; i <= 3; i++) {
+        if (i === 0) continue;
+        g.moveTo(rcx + i * 36, rcy - 105).lineTo(rcx + i * 36, rcy + 105).stroke({ width: 2, color: vc, alpha: 0.13 });
+      }
+      g.circle(rcx, rcy, 26).stroke({ width: 2, color: vc, alpha: 0.22 });
+    } else {
+      const oc = 0x8b5cf6;
+      g.poly([rcx, rcy - 170, rcx + 170, rcy, rcx, rcy + 170, rcx - 170, rcy]).stroke({ width: 2, color: oc, alpha: 0.22 });
+      g.poly([rcx, rcy - 112, rcx + 112, rcy, rcx, rcy + 112, rcx - 112, rcy]).stroke({ width: 1, color: oc, alpha: 0.15 });
+      g.poly([rcx, rcy - 78, rcx + 70, rcy + 46, rcx - 70, rcy + 46]).stroke({ width: 2, color: oc, alpha: 0.22 });
+      for (const [vx, vy] of [[rcx, rcy - 170], [rcx + 170, rcy], [rcx, rcy + 170], [rcx - 170, rcy]] as const) g.circle(vx, vy, 7).stroke({ width: 2, color: oc, alpha: 0.22 });
     }
-    // Obstacles wear their sprites now (Kazuo's env sheet): stone pillar
-    // blocks for indestructible walls, crates for destructible cover, the
-    // rune urn for explosives — tiled per 48px cell over a theme-tinted
-    // backing (the art is object-shaped, so the backing keeps runs of
-    // wall reading as solid), with a 2px drop shadow under every cell.
-    // Textures missing -> the old flat-rect look, unchanged.
+    // Obstacles: single-tile pieces (<=64px) wear their sprite as one
+    // lone prop — pillar, crate, urn — over a soft shadow. Anything
+    // larger is architecture: one continuous stone-and-brass temple
+    // wall (dark top face, stone trim, ink border, brick seams, brass
+    // corner rivets), never a row of repeated props on a strip.
     const wallTex = getSpriteTexture("tile_wall");
     const coverTex = getSpriteTexture("tile_cover");
     const urnTex = getSpriteTexture("urn_explosive");
+    const drawTempleWall = (o: { x: number; y: number; w: number; h: number }, alpha: number): void => {
+      g.rect(o.x + 2, o.y + 3, o.w, o.h).fill({ color: 0x000000, alpha: 0.35 });
+      g.rect(o.x, o.y, o.w, o.h).fill({ color: 0x1d2230, alpha });
+      g.rect(o.x, o.y, o.w, 4).fill({ color: 0x2b3245, alpha: alpha * 0.9 });
+      g.rect(o.x + 4, o.y + 4, Math.max(0, o.w - 8), Math.max(0, o.h - 8)).stroke({ width: 2, color: 0x2b3245, alpha });
+      g.setStrokeStyle({ width: 1, color: 0x0b0d14, alpha: 0.4 * alpha });
+      for (let sx = o.x + 48; sx < o.x + o.w - 8; sx += 48) { g.moveTo(sx, o.y + 5); g.lineTo(sx, o.y + o.h - 5); }
+      if (o.h > 64) { g.moveTo(o.x + 5, o.y + o.h / 2); g.lineTo(o.x + o.w - 5, o.y + o.h / 2); }
+      g.stroke();
+      g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.95 });
+      for (const [rx, ry] of [[o.x + 7, o.y + 7], [o.x + o.w - 7, o.y + 7], [o.x + 7, o.y + o.h - 7], [o.x + o.w - 7, o.y + o.h - 7]] as const) {
+        g.circle(rx, ry, 2).fill({ color: 0xc9a227, alpha: 0.9 * alpha });
+      }
+    };
     for (const o of state.obstacles) {
       const alpha = o.destructible ? 0.45 + 0.55 * (o.hp / Math.max(1, o.maxHp)) : 1;
-      const key: SpriteKey = o.explosive ? "urn_explosive" : o.destructible ? "tile_cover" : "tile_wall";
-      const tex = o.explosive ? urnTex : o.destructible ? coverTex : wallTex;
-      for (let cy = o.y; cy < o.y + o.h; cy += 48) {
-        for (let cx = o.x; cx < o.x + o.w; cx += 48) {
-          g.rect(cx + 2, cy + 3, 48, 48).fill({ color: 0x000000, alpha: 0.35 });
-        }
-      }
-      if (tex) {
-        g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? theme.cover : theme.wall, alpha: alpha * 0.55 });
-        for (let cy = o.y; cy < o.y + o.h; cy += 48) {
-          for (let cx = o.x; cx < o.x + o.w; cx += 48) {
-            const s = this.acquire(key, tex);
-            s.position.set(cx + 24, cy + 24); s.width = 48; s.height = 48; s.alpha = alpha;
-          }
+      if (o.w <= 64 && o.h <= 64) {
+        const key: SpriteKey = o.explosive ? "urn_explosive" : o.destructible ? "tile_cover" : "tile_wall";
+        const tex = o.explosive ? urnTex : o.destructible ? coverTex : wallTex;
+        g.rect(o.x + 2, o.y + 3, o.w, o.h).fill({ color: 0x000000, alpha: 0.35 });
+        if (tex) {
+          const s = this.acquire(key, tex);
+          s.position.set(o.x + o.w / 2, o.y + o.h / 2); s.width = o.w; s.height = o.h; s.alpha = alpha;
+        } else {
+          g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? theme.cover : theme.wall, alpha });
+          g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.9 });
+          g.rect(o.x + 2, o.y + 2, Math.max(0, o.w - 4), 3).fill({ color: 0xffffff, alpha: 0.10 });
         }
       } else {
-        g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? theme.cover : theme.wall, alpha });
-        g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.9 });
-        g.rect(o.x + 2, o.y + 2, Math.max(0, o.w - 4), 3).fill({ color: 0xffffff, alpha: 0.10 });
+        drawTempleWall(o, alpha);
       }
       // Explosive urns advertise themselves: a pulsing amber glow, so the
       // player can plan shots around the coming AoE.
@@ -347,40 +449,54 @@ export class Renderer {
         this.fx.circle(o.x + o.w / 2, o.y + o.h / 2, 12).stroke({ width: 2, color: 0xff9500, alpha: 0.55 * pulse });
       }
     }
-    // Floor traps: the fire-grate plate sprite per 48px cell over a dark
-    // base; "warn" pulses it amber, "active" tints it crimson-orange and
-    // throws spike sparks on the fx layer. Untextured -> the old vector
-    // plate/telegraph look.
+    // Floor traps: ONE plate sprite scaled to the trap's full footprint
+    // over a dark base (tiling it per cell made four mini grates out of
+    // one trap). idle/warn wear trap_plate (warn adds a pulsing amber
+    // rim); active swaps to the flame-lit trap_active art with only a
+    // subtle crimson rim glow — the art carries the fire now.
+    // Untextured -> the old vector plate/telegraph look.
     const trapTex = getSpriteTexture("trap_plate");
+    const trapActiveTex = getSpriteTexture("trap_active");
     for (const trap of state.traps) {
       const phase = trapPhaseAt(trap, state.tick);
       g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0x1a1e2c, alpha: 0.85 });
       g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 2, color: 0x39415c, alpha: 0.8 });
-      if (trapTex) {
-        for (let cy = trap.y; cy < trap.y + trap.h; cy += 48) {
-          for (let cx = trap.x; cx < trap.x + trap.w; cx += 48) {
-            const s = this.acquire("trap_plate", trapTex);
-            s.position.set(cx + 24, cy + 24); s.width = 48; s.height = 48;
-            if (phase === "warn") { s.tint = 0xffb340; s.alpha = 0.72 + 0.28 * Math.sin(state.tick / 2.5); }
-            else if (phase === "active") s.tint = 0xff7a4d;
-          }
-        }
+      const active = phase === "active";
+      const tex = active ? (trapActiveTex ?? trapTex) : trapTex;
+      if (tex) {
+        const s = this.acquire(active && trapActiveTex ? "trap_active" : "trap_plate", tex);
+        s.position.set(trap.x + trap.w / 2, trap.y + trap.h / 2); s.width = trap.w; s.height = trap.h;
+        if (phase === "warn") { s.tint = 0xffb340; s.alpha = 0.72 + 0.28 * Math.sin(state.tick / 2.5); }
+        else if (active && !trapActiveTex) s.tint = 0xff7a4d;
       }
       if (phase === "idle") {
-        if (!trapTex) g.circle(trap.x + trap.w / 2, trap.y + trap.h / 2, 5).fill({ color: 0x39415c, alpha: 0.9 });
+        if (!tex) g.circle(trap.x + trap.w / 2, trap.y + trap.h / 2, 5).fill({ color: 0x39415c, alpha: 0.9 });
       } else if (phase === "warn") {
         const pulse = 0.22 + 0.18 * Math.sin(state.tick / 2.5);
         this.fx.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff9500, alpha: pulse * 0.6 });
         this.fx.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff9500, alpha: 0.85 });
       } else {
-        this.fx.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff3b30, alpha: 0.35 });
-        this.fx.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff3b30, alpha: 0.95 });
-        // Spike sparks: a 3x3 grid of triangles reads as "stand clear" at a glance.
-        for (let ix = 0; ix < 3; ix++) for (let iy = 0; iy < 3; iy++) {
-          const cx = trap.x + 16 + ix * 32, cy = trap.y + 16 + iy * 32;
-          this.fx.poly([cx - 8, cy + 8, cx + 8, cy + 8, cx, cy - 10]).fill({ color: 0xffd60a, alpha: 0.9 });
-        }
+        this.fx.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff3b30, alpha: 0.14 });
+        this.fx.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff3b30, alpha: 0.55 });
       }
+    }
+    // Consecrated rune pads: a cyan-gold magic circle (alpha 0.22 idle)
+    // that brightens to a pulsing 0.45 and spins its runes faster while
+    // a player stands inside — the sim grants +25% fire rate and +35%
+    // dash recharge there (see onRunePad).
+    for (const pad of state.runePads) {
+      const occupied = state.players.some((p) => !p.downed && Math.hypot(p.x - pad.x, p.y - pad.y) <= pad.radius);
+      const spin = state.tick * (occupied ? 0.06 : 0.02);
+      const pulse = occupied ? 0.85 + 0.15 * Math.sin(state.tick / 4) : 1;
+      const ringA = (occupied ? 0.45 : 0.22) * pulse;
+      g.circle(pad.x, pad.y, pad.radius).fill({ color: 0x67e8f9, alpha: ringA * 0.30 });
+      g.circle(pad.x, pad.y, pad.radius).stroke({ width: 2, color: 0x67e8f9, alpha: ringA });
+      g.circle(pad.x, pad.y, pad.radius * 0.72).stroke({ width: 1, color: 0xffd60a, alpha: ringA * 0.8 });
+      for (let k = 0; k < 6; k++) {
+        const a = spin + (k * Math.PI) / 3;
+        g.circle(pad.x + Math.cos(a) * pad.radius * 0.86, pad.y + Math.sin(a) * pad.radius * 0.86, 3).fill({ color: 0xffd60a, alpha: ringA + 0.08 });
+      }
+      if (occupied) this.fx.circle(pad.x, pad.y, pad.radius * 1.05).stroke({ width: 2, color: 0x67e8f9, alpha: 0.35 * pulse });
     }
     // Attack wind-up telegraphs (charger dash, spitter shot, hexer cast):
     // a dashed crimson aim line + a "!" marker for the whole 24t wind-up —

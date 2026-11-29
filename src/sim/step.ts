@@ -7,9 +7,9 @@ import { dropMultiplierTier, handleKillDrops, stepEconomy } from "./economy.js";
 import { buildWavePlan, stepWaveDirector } from "./waveDirector.js";
 import { stepProgression } from "./progression.js";
 import { stepPhantomMarks, stepVanguard } from "./fates.js";
-import { loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
+import { loadArenaObstacles, loadArenaRunePads, loadArenaTraps, perimeterObstacles } from "../data/arenas.js";
 import {
-  ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
+  ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame, onRunePad,
   type FateId, type InputFrame, type PlayerState, type SimEvent, type WorldState,
 } from "./types.js";
 
@@ -37,8 +37,9 @@ export function createWorld(seed: number, playerCount = 1, startingFates?: reado
     shared: { gems: 0, score: 0, multiplierTier: 1, multiplierProgress: 0, totalGemsCollected: 0, totalKills: 0, damageMul: 1, speedMul: 1, dashCdMul: 1, magnetMul: 1 },
     players, enemies: [], projectiles: [], pickups: [], nextEntityId: 1000,
     flowDistances: [], flowTick: -999,
-    obstacles: loadArenaObstacles(0),
+    obstacles: [...perimeterObstacles(false), ...loadArenaObstacles(0)],
     traps: loadArenaTraps(0),
+    runePads: loadArenaRunePads(0),
     pendingBurst: null,
     wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false, arenaHitTaken: false,
     arenaKind: "normal", shopStock: [], shopRerolls: 0, gameOver: false, campaignWon: false, lastCheckpointAct: 0, lastSnapshot: null,
@@ -88,7 +89,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   for (let i = 0; i < state.players.length; i++) {
     const p = state.players[i]; const inp = liveInput.players[i];
     if (!p || !inp) continue;
-    stepPlayerMovement(p, inp, events, state.obstacles, state.tick, state.shared.speedMul, state.shared.dashCdMul);
+    stepPlayerMovement(p, inp, events, state.obstacles, state.tick, state.shared.speedMul, state.shared.dashCdMul, onRunePad(state, p.x, p.y));
   }
   // Phantom Blast marking runs on post-move positions (dash-through = overlap while dashing).
   stepPhantomMarks(state);
@@ -116,7 +117,7 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     for (let i = eventsBeforeCombat; i < events.length; i++) {
       if (events[i]?.type === "PLAYER_HURT") dropMultiplierTier(state, events);
     }
-    stepCombat(state, events);
+    stepCombat(state, events, rng);
   }
   // Drops from every kill this tick (bullets + nukes)
   for (const ev of events) {

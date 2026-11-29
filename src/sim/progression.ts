@@ -1,7 +1,7 @@
 import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, BOSS_ARENA_INDEX, type FateId, type RunSnapshot, type SimEvent, type WorldState } from "./types.js";
 export { ARENAS_PER_ACT, BOSS_ARENA_INDEX } from "./types.js";
 import { buildWavePlan } from "./waveDirector.js";
-import { ARENAS, arenaFlavorFor, loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
+import { ARENAS, arenaFlavorFor, loadArenaObstacles, loadArenaRunePads, loadArenaTraps, perimeterObstacles } from "../data/arenas.js";
 import { spawnEnemy } from "./combat.js";
 import { enterShop } from "./shop.js";
 import { checkpointSnapshot } from "./snapshot.js";
@@ -22,8 +22,11 @@ export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void
   state.arenaClearedPending = false;
   state.arenaHitTaken = false;
   const layoutIdx = layoutIndexFor(state.actIndex, state.arenaIndex);
-  state.obstacles = loadArenaObstacles(layoutIdx);
+  // Perimeter first: the inset stone ring bounds the playable space, and
+  // the flavor prop placement below already treats it as occupied ground.
+  state.obstacles = [...perimeterObstacles(state.arenaIndex === BOSS_ARENA_INDEX), ...loadArenaObstacles(layoutIdx)];
   state.traps = loadArenaTraps(layoutIdx);
+  state.runePads = loadArenaRunePads(layoutIdx);
   // Arena flavor props (urns / traps): fixed tile-aligned candidate spots,
   // skipped when the layout already occupies them — deterministic per
   // (seed, act, arena), so restore re-derives the identical field.
@@ -41,7 +44,10 @@ export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void
       }
     } else {
       let added = 0;
-      for (const [tx, ty] of [[240, 480], [1584, 480], [912, 192], [912, 768], [480, 912], [1344, 912], [480, 96], [1344, 96], [96, 480], [1728, 480]] as const) {
+      // Interior spots only: the old edge spots now sit inside the
+      // perimeter wall and are skipped as occupied (pillar-grid blocked
+      // all four originals — see the flavor test).
+      for (const [tx, ty] of [[240, 480], [1584, 480], [912, 192], [912, 768], [1152, 240], [672, 768], [480, 480], [1248, 480]] as const) {
         if (added >= 2) break;
         if (state.obstacles.some((o) => hits(tx, ty, 96, 96, o)) || state.traps.some((t) => hits(tx, ty, 96, 96, t))) continue;
         state.traps.push({ x: tx, y: ty, w: 96, h: 96, offset: (tx + ty) % 97 });

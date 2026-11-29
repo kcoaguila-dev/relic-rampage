@@ -68,6 +68,13 @@ export function trapPhaseAt(trap: TrapState, tick: number): TrapPhase {
   if (t < TRAP_IDLE_TICKS + TRAP_WARN_TICKS) return "warn";
   return "active";
 }
+/** A consecrated rune pad (arena dressing with a real buff): standing
+ *  inside grants +25% fire rate and +35% dash recharge speed. Pure data —
+ *  layouts declare pads, loadArena copies them into the world. */
+export interface RunePad { x: number; y: number; radius: number; }
+export function onRunePad(state: WorldState, x: number, y: number): boolean {
+  return state.runePads.some((pad) => Math.hypot(x - pad.x, y - pad.y) <= pad.radius);
+}
 /** A telegraphed enemy burst: gates announced 30 ticks before the spawn. */
 export interface PendingBurst { atTick: number; gates: Array<[number, number]>; count: number; }
 export interface ProjectileState {
@@ -103,6 +110,7 @@ export interface WorldState {
   flowDistances: number[]; flowTick: number;
   obstacles: CoverState[];
   traps: TrapState[];
+  runePads: RunePad[];
   pendingBurst: PendingBurst | null;
   wavePlan: string[]; wavePlanIndex: number; nextSpawnTick: number; arenaClearedPending: boolean;
   /** Hitless-run tracker: set by any PLAYER_HURT this arena, reset by
@@ -148,6 +156,7 @@ export type SimEvent =
   | { type: "CHECKPOINT_SAVED"; actIndex: number }
   | { type: "VAULT_ENTERED" }
   | { type: "BARREL_EXPLODED"; x: number; y: number }
+  | { type: "CRATE_SMASHED"; x: number; y: number }
   | { type: "SPAWN_TELEGRAPH"; x: number; y: number }
   | { type: "PLAYER_DIED"; playerId: number };
 

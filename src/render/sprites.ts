@@ -22,7 +22,7 @@ export type SpriteKey =
   | "boss_act1" | "boss_act2" | "boss_act3"
   | "weapon_rifle" | "weapon_minigun" | "weapon_flamethrower" | "weapon_sawblade" | "weapon_railgun"
   | "gem" | "key" | "heart" | "nuke"
-  | "tile_floor" | "tile_wall" | "tile_cover" | "urn_explosive" | "trap_plate";
+  | "tile_floor" | "tile_wall" | "tile_cover" | "urn_explosive" | "trap_plate" | "trap_active";
 
 export const SPRITE_PATHS: Readonly<Record<SpriteKey, string>> = {
   player: "assets/sprites/player.png",
@@ -53,6 +53,7 @@ export const SPRITE_PATHS: Readonly<Record<SpriteKey, string>> = {
   tile_cover: "assets/sprites/tile_cover.png",
   urn_explosive: "assets/sprites/urn_explosive.png",
   trap_plate: "assets/sprites/trap_plate.png",
+  trap_active: "assets/sprites/trap_active.png",
 };
 
 export const FATE_SPRITE_PATHS: Readonly<Record<FateId, string>> = {

@@ -1,6 +1,6 @@
-import { ARENAS_PER_ACT, BOSS_ARENA_INDEX, type CoverState, type TrapState } from "../sim/types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, BOSS_ARENA_INDEX, type CoverState, type RunePad, type TrapState } from "../sim/types.js";
 
-export interface ArenaLayout { id: string; name: string; obstacles: CoverState[]; traps: TrapState[]; }
+export interface ArenaLayout { id: string; name: string; obstacles: CoverState[]; traps: TrapState[]; runePads?: RunePad[]; }
 function cover(x: number, y: number, w: number, h: number, destructible: boolean, hp = 0, explosive = false): CoverState {
   const c: CoverState = { x, y, w, h, destructible, hp: destructible ? hp : 0, maxHp: destructible ? hp : 0 };
   if (explosive) c.explosive = true;
@@ -21,11 +21,11 @@ export const ARENAS: readonly ArenaLayout[] = [
     // way across is the choke. (All geometry is tile-aligned — a wall edge
     // landing mid-tile makes the flow field's centre-sampled blocked test
     // disagree with collision and wedges enemies against the wall tip.)
-    cover(624, 96, 48, 384, false), cover(624, 576, 48, 432, false),
-    cover(1248, 96, 48, 384, false), cover(1248, 576, 48, 432, false),
+    cover(624, 144, 48, 336, false), cover(624, 576, 48, 336, false),
+    cover(1248, 144, 48, 336, false), cover(1248, 576, 48, 336, false),
     cover(432, 480, 96, 96, true, 60), cover(1392, 480, 96, 96, true, 60),
     urn(528, 528), urn(1344, 528),
-  ], traps: [trap(864, 240, 0), trap(864, 720, 61)] },
+  ], traps: [trap(864, 240, 0), trap(864, 720, 61)], runePads: [{ x: 960, y: 528, radius: 72 }] },
   { id: "pillar-sanctum", name: "4-Pillar Sanctum", obstacles: [
     cover(672, 288, 96, 96, false), cover(1152, 288, 96, 96, false),
     cover(672, 672, 96, 96, false), cover(1152, 672, 96, 96, false),
@@ -47,15 +47,15 @@ export const ARENAS: readonly ArenaLayout[] = [
     cover(1440, 288, 48, 192, false), cover(1440, 576, 48, 192, false),
     cover(912, 336, 96, 48, true, 50),
     urn(528, 336), urn(1344, 672), urn(240, 528),
-  ], traps: [trap(624, 624, 0), trap(1056, 864, 61)] },
+  ], traps: [trap(624, 624, 0), trap(1056, 816, 61)], runePads: [{ x: 288, y: 288, radius: 64 }] },
   { id: "shattered-cross", name: "Shattered Cross", obstacles: [
     // A broken plus of stone walls: four quadrant fights, open crossroads.
-    cover(912, 96, 48, 336, false), cover(912, 624, 48, 336, false),
+    cover(912, 144, 48, 288, false), cover(912, 624, 48, 288, false),
     cover(480, 480, 384, 48, false), cover(1056, 480, 384, 48, false),
     cover(624, 240, 96, 48, true, 50), cover(1200, 240, 96, 48, true, 50),
     cover(624, 768, 96, 48, true, 50), cover(1200, 768, 96, 48, true, 50),
     urn(720, 240), urn(1152, 768),
-  ], traps: [trap(240, 240, 0), trap(1584, 720, 61)] },
+  ], traps: [trap(240, 240, 0), trap(1584, 720, 61)], runePads: [{ x: 960, y: 528, radius: 72 }] },
   { id: "pillar-grid", name: "Pillar Grid", obstacles: [
     // Six stone pillars in two rows: a slalom that breaks sight lines.
     cover(480, 240, 96, 96, false), cover(912, 240, 96, 96, false), cover(1344, 240, 96, 96, false),
@@ -65,11 +65,11 @@ export const ARENAS: readonly ArenaLayout[] = [
   ], traps: [trap(672, 240, 30), trap(1152, 720, 91)] },
   { id: "the-lanes", name: "The Lanes", obstacles: [
     // Two long bars with offset gaps: three horizontal lanes, two crossings.
-    cover(96, 336, 672, 48, false), cover(1056, 336, 768, 48, false),
-    cover(96, 672, 480, 48, false), cover(864, 672, 960, 48, false),
-    cover(912, 96, 96, 48, true, 50), cover(912, 912, 96, 48, true, 50),
+    cover(144, 336, 624, 48, false), cover(1056, 336, 720, 48, false),
+    cover(144, 672, 432, 48, false), cover(864, 672, 912, 48, false),
+    cover(816, 192, 96, 48, true, 50), cover(816, 816, 96, 48, true, 50),
     urn(480, 528), urn(1392, 528),
-  ], traps: [trap(240, 480, 0), trap(1440, 480, 61)] },
+  ], traps: [trap(240, 480, 0), trap(1440, 480, 61)], runePads: [{ x: 960, y: 504, radius: 72 }] },
   { id: "urn-vault", name: "The Urn Vault", obstacles: [
     // You spawn inside a destructible crate vault with an urn hoard: hold
     // the north door, crack out through the crates, mind the chain reaction.
@@ -89,6 +89,34 @@ export function loadArenaTraps(arenaIndex: number): TrapState[] {
   const layout = ARENAS[arenaIndex % ARENAS.length] ?? ARENAS[0];
   if (!layout) return [];
   return layout.traps.map((t) => ({ ...t }));
+}
+export function loadArenaRunePads(arenaIndex: number): RunePad[] {
+  const layout = ARENAS[arenaIndex % ARENAS.length] ?? ARENAS[0];
+  if (!layout) return [];
+  return (layout.runePads ?? []).map((p) => ({ ...p }));
+}
+/** Playable-bounds inset: standard arenas pull the fight 3 tiles (144px)
+ *  in from the arena edge; boss arenas only 1 tile (48px), so boss bullet
+ *  patterns and 4-player co-op keep their dodging room. */
+export function arenaInset(bossArena: boolean): number { return bossArena ? 48 : 144; }
+/** Thick indestructible stone perimeter walls at the inset bounds. They
+ *  are ordinary cover to the sim (collision + flow field treat them like
+ *  any wall), tile-aligned, and composed ahead of the layout's own pieces
+ *  by loadArena — layouts are authored to meet them without overlapping.
+ *  Note the bottom wall's top edge sits at ARENA_HEIGHT - inset - 24:
+ *  1080 is 22.5 tiles, so a bottom wall anchored flush to the arena edge
+ *  would land mid-tile (the flow field's centre-sampled blocked test
+ *  would disagree with collision). The ring closes on the last full
+ *  tile boundary instead, leaving a 24px dead strip below it. */
+export function perimeterObstacles(bossArena: boolean): CoverState[] {
+  const inset = arenaInset(bossArena);
+  const bottomY = ARENA_HEIGHT - inset - 24;
+  return [
+    cover(0, 0, ARENA_WIDTH, inset, false),
+    cover(0, bottomY, ARENA_WIDTH, inset, false),
+    cover(0, inset, inset, bottomY - inset, false),
+    cover(ARENA_WIDTH - inset, inset, inset, bottomY - inset, false),
+  ];
 }
 export function arenaName(arenaIndex: number): string {
   return (ARENAS[arenaIndex % ARENAS.length] ?? ARENAS[0])?.name ?? "Arena";

@@ -1,4 +1,4 @@
-import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, type SimEvent, type WorldState } from "./types.js";
+import { ARENA_HEIGHT, ARENA_WIDTH, ARENAS_PER_ACT, BOSS_ARENA_INDEX, type SimEvent, type WorldState } from "./types.js";
 import { ENEMIES } from "../data/enemies.js";
 import { arenaFlavorFor } from "../data/arenas.js";
 import { spawnEnemy } from "./combat.js";
@@ -82,10 +82,16 @@ export function endlessModifierFor(actIndex: number): EndlessModifier | null {
   return ENDLESS_MODIFIERS[(actIndex - 4) % ENDLESS_MODIFIERS.length] ?? null;
 }
 
-const GATES: ReadonlyArray<readonly [number, number]> = [
-  [60, 60], [ARENA_WIDTH - 60, 60], [60, ARENA_HEIGHT - 60], [ARENA_WIDTH - 60, ARENA_HEIGHT - 60],
-  [ARENA_WIDTH / 2, 60], [ARENA_WIDTH / 2, ARENA_HEIGHT - 60], [60, ARENA_HEIGHT / 2], [ARENA_WIDTH - 60, ARENA_HEIGHT / 2],
-];
+/** Spawn gates sit 60px inside the playable bounds the perimeter walls
+ *  set (144px inset on standard arenas, 48px on boss arenas), so bursts
+ *  never materialise inside the stone ring. */
+export function spawnGatesFor(state: WorldState): ReadonlyArray<readonly [number, number]> {
+  const m = (state.arenaIndex === BOSS_ARENA_INDEX ? 48 : 144) + 60;
+  return [
+    [m, m], [ARENA_WIDTH - m, m], [m, ARENA_HEIGHT - m], [ARENA_WIDTH - m, ARENA_HEIGHT - m],
+    [ARENA_WIDTH / 2, m], [ARENA_WIDTH / 2, ARENA_HEIGHT - m], [m, ARENA_HEIGHT / 2], [ARENA_WIDTH - m, ARENA_HEIGHT / 2],
+  ];
+}
 export const SPAWN_INTERVAL_TICKS = 40;
 /** Spawn pacing ramps WITHIN an arena: ~0.93s apart at the start, ~0.43s at the end. */
 export function spawnIntervalTicks(state: WorldState): number {
@@ -107,7 +113,7 @@ export const BURST_MAX = 10;
 function pickBurstGates(rng: Rng, state: WorldState, count: number): Array<[number, number]> {
   // Prefer gates far from every player, with deterministic jitter so the
   // choice varies between bursts.
-  const scored = GATES.map((g) => {
+  const scored = spawnGatesFor(state).map((g) => {
     let minD = Number.POSITIVE_INFINITY;
     for (const p of state.players) minD = Math.min(minD, Math.hypot(p.x - g[0], p.y - g[1]));
     return { g, d: minD + rng.range(0, 160) };
@@ -125,7 +131,7 @@ export function stepWaveDirector(state: WorldState, rng: Rng, events: SimEvent[]
       const n = Math.min(burst.count, state.wavePlan.length - state.wavePlanIndex);
       for (let i = 0; i < n; i++) {
         const kind = state.wavePlan[state.wavePlanIndex] ?? "swarmer";
-        const gate = burst.gates[i % burst.gates.length] ?? GATES[0];
+        const gate = burst.gates[i % burst.gates.length] ?? spawnGatesFor(state)[0];
         // Elites: every Nth spawn slot (from stage 2) promotes a mid-tier
         // enemy — a focus target with a guaranteed key drop. ELITE HORDE
         // endless runs tighten the cadence from 13 to 7.
