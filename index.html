@@ -166,6 +166,25 @@
     .title-btn{padding:8px 15px;font-size:13.5px;border-radius:11px}
     .chip{padding:4px 8px;font-size:11px}
     .title-hint{font-size:10px;margin-bottom:0}
+    /* The shop (and every wide modal) must also FIT a short landscape
+       screen: one row of four slim cards, small art and type, no
+       scrolling to reach NEXT ARENA. Width breakpoints alone missed
+       landscape phones — they are wide but short. */
+    #modal .card{padding:12px 14px;gap:8px;max-height:calc(100dvh - 8px);overflow:hidden;box-sizing:border-box}
+    #modal .card.wide{max-width:min(780px,98vw)}
+    #modal .sign{font-size:15px;padding:5px 14px}
+    #modal .fate-grid{flex-wrap:nowrap;gap:8px}
+    #modal div.portal-card{width:auto;flex:1 1 0;min-width:0;padding:14px 6px 8px;gap:4px;border-radius:14px;box-sizing:border-box}
+    #modal button.shop-buy{gap:4px}
+    #modal .portal-art{font-size:26px}
+    #modal .fate-name{font-size:13px}
+    #modal .fate-short{font-size:10.5px;line-height:1.3}
+    #modal .fate-long{font-size:9.5px;line-height:1.3}
+    #modal .fate-num{font-size:11px;padding:0 7px}
+    #modal .cost-tag{font-size:10px;padding:1px 8px;top:-9px}
+    #modal button{font-size:12.5px;padding:8px 12px}
+    #modal .runend-btns{gap:8px}
+    #modal .kbd-hint{display:none}
   }
 </style>
 </head>
