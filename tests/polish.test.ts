@@ -84,6 +84,29 @@ describe("Phase 6 polish", () => {
     renderModal(el as unknown as HTMLElement, d, actions);
     expect(el.innerHTML).toContain("RUN ENDED");
   });
+  it("game-over RETRY is labeled by the checkpoint's act, and absent without a this-run checkpoint", () => {
+    const s = createWorld(64, 1);
+    s.gameOver = true;
+    s.actIndex = 3; // died in Act 3…
+    const calls: string[] = [];
+    const base: ModalActions = {
+      shopBuy: () => undefined, shopReroll: () => undefined, shopLock: () => undefined,
+      shopLeave: () => undefined, continueEndless: () => undefined, endRun: () => undefined,
+      retryCheckpoint: () => calls.push("retry"),
+      newRun: () => calls.push("new"),
+    };
+    const el = new FakeEl();
+    // …but this run's checkpoint is from Act 2: the button must say so.
+    renderModal(el as unknown as HTMLElement, s, { ...base, retryActIndex: 2 });
+    expect(el.innerHTML).toContain("RETRY ACT 2");
+    expect(el.innerHTML).not.toContain("RETRY ACT 3");
+    el.buttons.find((b) => b.getAttribute("data-action") === "retry")?.click();
+    expect(calls).toEqual(["retry"]);
+    // No this-run checkpoint (died in Act 1): no RETRY button at all,
+    // even if some other run's checkpoint exists in localStorage.
+    renderModal(el as unknown as HTMLElement, s, { ...base, hasCheckpoint: true });
+    expect(el.innerHTML).not.toContain("RETRY ACT");
+  });
   it("HUD never throws on out-of-range bars (regression: Greed battery 140 crashed the loop, repeat(-4))", () => {
     const s = createWorld(64, 1);
     const p = s.players[0]; if (!p) throw new Error("player");

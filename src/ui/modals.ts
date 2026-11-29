@@ -21,8 +21,12 @@ export interface ModalActions {
   continueEndless: () => void;
   endRun: () => void;
   hasCheckpoint?: boolean;
-  /** Game-over screen buttons (mockup): retry from the act checkpoint, or a fresh run. */
+  /** Game-over screen buttons (mockup): retry from THIS run's act
+   *  checkpoint, or a fresh run. retryActIndex is that checkpoint's act —
+   *  the button exists only when it is set, and is labeled by it (never
+   *  by the act the player died in, and never a stranger run's save). */
   retryCheckpoint?: () => void;
+  retryActIndex?: number | undefined;
   newRun?: () => void;
 }
 
@@ -31,8 +35,8 @@ function runEndHtml(state: WorldState, actions: ModalActions): string {
   const won = state.campaignWon;
   const sign = won ? `🏆 CLEARED` : `DEFEATED`;
   const fates = p && p.fates.length ? `<div style="margin-top:4px">${p.fates.map((f) => fateIconImg(f, 24)).join(" ")}</div>` : "";
-  const retry = !won && actions.hasCheckpoint && actions.retryCheckpoint
-    ? `<button data-action="retry" class="primary">↻ RETRY ACT ${state.actIndex}</button>` : "";
+  const retry = !won && actions.retryCheckpoint && actions.retryActIndex !== undefined
+    ? `<button data-action="retry" class="primary">↻ RETRY ACT ${actions.retryActIndex}</button>` : "";
   const fresh = actions.newRun ? `<button data-action="newrun">▶ NEW RUN</button>` : "";
   const fallback = !retry && !fresh ? `<p>Refresh to start a new run.${actions.hasCheckpoint ? " Or use Continue (bottom-right) to resume from your last Act checkpoint." : ""}</p>` : "";
   const mins = Math.floor(state.tick / 3600); const secs = Math.floor((state.tick % 3600) / 60);
@@ -96,7 +100,7 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
         return { art: fateIconImg(item.fateId, 54), name: def.name.toUpperCase(), short: def.short, long: def.description };
       }
       switch (item.itemId) {
-        case "damage": return { art: "⚔️", name: "DAMAGE +12%", short: "ALL WEAPONS", long: "Every hero's weapon damage +12%. Stacks with each purchase." };
+        case "damage": return { art: "⚔️", name: "DAMAGE +10%", short: "ALL WEAPONS", long: "Every hero's weapon damage +10%. Stacks with each purchase." };
         case "maxhp": return { art: "❤️", name: "+25 MAX HP", short: "WHOLE PARTY", long: "Every hero gains +25 max HP and heals 25." };
         case "speed": return { art: "👟", name: "SWIFT +8%", short: "MOVE SPEED", long: "Every hero moves 8% faster. Stacks." };
         case "dash": return { art: "💨", name: "PHASE COIL", short: "DASH −15% CD", long: "Dash charges recharge 15% faster. Stacks." };

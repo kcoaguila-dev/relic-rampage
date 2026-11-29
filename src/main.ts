@@ -478,7 +478,8 @@ async function boot(): Promise<void> {
         continueEndless: () => { if (!online?.session) window.__GAME_DEBUG__?.continueEndless(); lastModalPhase = ""; },
         endRun: () => { if (!online?.session) endRun(state); lastModalPhase = ""; },
         hasCheckpoint: state.lastSnapshot !== null || loadCheckpoint() !== null,
-        retryCheckpoint: () => { const snap = state.lastSnapshot ?? loadCheckpoint(); if (snap) { state = restoreFromSnapshot(snap); } lastModalPhase = ""; },
+        retryActIndex: state.lastSnapshot ? state.lastSnapshot.actIndex : undefined,
+        retryCheckpoint: () => { const snap = state.lastSnapshot; if (snap) { state = restoreFromSnapshot(snap); } lastModalPhase = ""; },
         newRun: () => { if (!online?.session) { state = createWorld(seed, state.players.length, startingFatesFor(state.players.length)); } lastModalPhase = ""; },
       });
     }
