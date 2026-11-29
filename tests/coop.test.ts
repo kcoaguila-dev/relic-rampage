@@ -39,7 +39,8 @@ describe("local co-op", () => {
     const s = createWorld(74, 2); isolate(s);
     const p1 = s.players[0]; const p2 = s.players[1]; if (!p1 || !p2) throw new Error("players");
     p2.hp = 10;
-    spawnEnemy(s, "brute", p2.x, p2.y); // contact 18 will down P2
+    p2.shields = 0; // no Life in reserve: the hit must really down her
+    spawnEnemy(s, "brute", p2.x, p2.y); // contact 23 will down P2
     stepWorld(s, emptyInputFrame(s.tick, 2));
     expect(p2.downed).toBe(true);
     expect(s.gameOver).toBe(false);
@@ -59,6 +60,7 @@ describe("local co-op", () => {
     const s = createWorld(75, 2); isolate(s);
     const p2 = s.players[1]; if (!p2) throw new Error("p2");
     p2.hp = 0; // will be marked downed on the next tick
+    p2.shields = 0;
     stepWorld(s, emptyInputFrame(s.tick, 2));
     expect(p2.downed).toBe(true);
     const x = p2.x;
@@ -71,6 +73,7 @@ describe("local co-op", () => {
   it("game over only when the WHOLE squad is down", () => {
     const s = createWorld(76, 2); isolate(s);
     const p1 = s.players[0]; const p2 = s.players[1]; if (!p1 || !p2) throw new Error("players");
+    p1.shields = 0; p2.shields = 0; // Lives would otherwise convert the downs into revives
     p2.hp = 0;
     stepWorld(s, emptyInputFrame(s.tick, 2));
     expect(s.gameOver).toBe(false);

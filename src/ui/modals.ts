@@ -102,7 +102,7 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
         case "dash": return { art: "💨", name: "PHASE COIL", short: "DASH −15% CD", long: "Dash charges recharge 15% faster. Stacks." };
         case "magnet": return { art: "🧲", name: "GEM MAGNET", short: "+40% RADIUS", long: "Pickup magnet radius +40%. Stacks." };
         case "heal": return { art: "✚", name: "FIELD DRESSING", short: "HEAL 50 HP", long: "Restore 50 HP to every hero, right now." };
-        case "shield": return { art: "🛡️", name: "AEGIS CELL", short: "+1 SHIELD", long: "Every hero gains a shield charge (blocks one death)." };
+        case "shield": return { art: "♥", name: "EXTRA LIFE", short: "+1 LIFE", long: "Every hero gains a Life: cheat death once, reviving at 50% HP. Max 3." };
         case "nuke": return { art: "☢️", name: "NUKE", short: "+1 NUKE", long: "Every hero gains a screen-clearing nuke [Q]." };
         default: return { art: "❔", name: item.itemId.toUpperCase(), short: "", long: "" };
       }

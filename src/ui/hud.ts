@@ -43,8 +43,10 @@ export function hpShieldHtml(p: PlayerState, barDivFn: (frac: number, w: number,
   const grad = frac > 0.5 ? "linear-gradient(90deg,#51cf66,#94d82d)" : frac > 0.25 ? "linear-gradient(90deg,#ffd60a,#ff9f1c)" : "linear-gradient(90deg,#ff5d5d,#ff2d55)";
   let out = `<span style="font-weight:800;font-size:14px">HP ${Math.max(0, Math.ceil(p.hp))}<span style="opacity:.55;font-weight:600">/${p.maxHp}</span></span> ${barDivFn(frac, 118, 10, grad)}`;
   if (p.shields > 0) {
+    // Lives: the revive charges (Death-Defiance-style). Cyan hearts, so
+    // they never read as the red heart pickups that heal.
     const segs = Math.min(p.shields, 6);
-    out += `<div style="font-size:11px;color:#4dd8ff">🛡 ${"▰".repeat(segs)}${p.shields > segs ? ` ×${p.shields}` : ""}</div>`;
+    out += `<div style="font-size:11px;color:#4dd8ff">LIVES ${"♥".repeat(segs)}${p.shields > segs ? ` ×${p.shields}` : ""}</div>`;
   }
   return out;
 }

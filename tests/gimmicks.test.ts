@@ -132,7 +132,7 @@ describe("elites & splitters (content iteration B)", () => {
     expect(flags.filter(Boolean).length).toBe(1);
     const elite = s.enemies.find((e) => e.elite);
     expect(elite).toBeDefined();
-    expect(elite?.maxHp).toBe(240 * 3);
+    expect(elite?.maxHp).toBe(792); // 240 base × 3 elite × 1.1 act HP scaling (arena 3)
   });
 
   it("an elite kill pays 5x score and drops a guaranteed key", () => {

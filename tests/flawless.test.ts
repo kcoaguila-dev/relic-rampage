@@ -16,14 +16,16 @@ describe("hitless arena clear (FLAWLESS_CLEAR)", () => {
     expect(s.arenaHitTaken).toBe(true);
     expect(p.hp).toBeLessThan(p.maxHp);
   });
-  it("a hitless clear pays +10 gems and +1 shield charge, and emits FLAWLESS_CLEAR", () => {
+  it("a hitless clear pays +10 gems and emits FLAWLESS_CLEAR — but no Life (lives stay scarce)", () => {
     const s = createWorld(42, 1);
     s.wavePlan = []; s.wavePlanIndex = 0; // plan exhausted, no enemies: the next step declares the clear
+    const p = s.players[0]; if (!p) throw new Error("player");
+    p.shields = 0; // a grant would be visible against zero
     const evs = stepWorld(s, idle(s));
     expect(evs.some((e) => e.type === "FLAWLESS_CLEAR")).toBe(true);
     expect(evs.some((e) => e.type === "ARENA_CLEARED")).toBe(true);
     expect(s.shared.gems).toBe(10);
-    expect(s.players[0]?.shields).toBe(1);
+    expect(p.shields).toBe(0);
   });
   it("a clear after taking a hit pays nothing and emits no FLAWLESS_CLEAR", () => {
     const s = createWorld(42, 1);
@@ -32,20 +34,34 @@ describe("hitless arena clear (FLAWLESS_CLEAR)", () => {
     const evs = stepWorld(s, idle(s));
     expect(evs.some((e) => e.type === "FLAWLESS_CLEAR")).toBe(false);
     expect(s.shared.gems).toBe(0);
-    expect(s.players[0]?.shields).toBe(0);
-  });
-  it("the shield grant respects the cap of 3 charges", () => {
-    const s = createWorld(42, 1);
-    s.wavePlan = []; s.wavePlanIndex = 0;
-    const p = s.players[0]; if (!p) throw new Error("player");
-    p.shields = 3;
-    stepWorld(s, idle(s));
-    expect(p.shields).toBe(3);
-    expect(s.shared.gems).toBe(10); // gems still pay out at the shield cap
+    expect(s.players[0]?.shields).toBe(1); // only the starting Life, untouched
   });
 });
 
-describe("aegis shield charges (consumed on a lethal hit)", () => {
+describe("lives (boss bounty)", () => {
+  it("clearing the boss arena grants +1 Life and emits LIFE_EARNED", () => {
+    const s = createWorld(42, 1);
+    s.arenaIndex = 7; // BOSS_ARENA_INDEX
+    s.wavePlan = []; s.wavePlanIndex = 0;
+    const p = s.players[0]; if (!p) throw new Error("player");
+    expect(p.shields).toBe(1); // the starting Life
+    const evs = stepWorld(s, idle(s));
+    expect(evs.some((e) => e.type === "LIFE_EARNED")).toBe(true);
+    expect(p.shields).toBe(2);
+  });
+  it("the boss Life grant respects the cap of 3", () => {
+    const s = createWorld(42, 1);
+    s.arenaIndex = 7;
+    s.wavePlan = []; s.wavePlanIndex = 0;
+    const p = s.players[0]; if (!p) throw new Error("player");
+    p.shields = 3;
+    const evs = stepWorld(s, idle(s));
+    expect(p.shields).toBe(3);
+    expect(evs.some((e) => e.type === "LIFE_EARNED")).toBe(false); // nothing gained, no banner
+  });
+});
+
+describe("lives (consumed on a lethal hit)", () => {
   it("a charge blocks one death: half HP restored, SHIELD_SAVED emitted, no down", () => {
     const s = createWorld(42, 1);
     s.nextSpawnTick = Number.MAX_SAFE_INTEGER;
@@ -63,6 +79,7 @@ describe("aegis shield charges (consumed on a lethal hit)", () => {
     const s = createWorld(42, 1);
     s.nextSpawnTick = Number.MAX_SAFE_INTEGER;
     const p = s.players[0]; if (!p) throw new Error("player");
+    p.shields = 0; // spend the starting Life: the next death is real
     p.hp = 5;
     spawnEnemy(s, "swarmer", p.x + 10, p.y);
     for (let i = 0; i < 6 && !p.downed; i++) stepWorld(s, idle(s));

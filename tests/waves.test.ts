@@ -8,11 +8,11 @@ import { ARENAS } from "../src/data/arenas.js";
 import { emptyInputFrame } from "../src/sim/types.js";
 
 describe("wave director", () => {
-  it("budget formula matches the plan: 25 + (act-1)*45 + arena*12", () => {
-    expect(waveBudget(1, 0)).toBe(25);
-    expect(waveBudget(1, 4)).toBe(73);
-    expect(waveBudget(2, 0)).toBe(70);
-    expect(waveBudget(3, 5)).toBe(25 + 90 + 60);
+  it("budget formula matches the plan: (25 + (act-1)*45 + arena*12) × 1.2", () => {
+    expect(waveBudget(1, 0)).toBe(30);
+    expect(waveBudget(1, 4)).toBe(88);
+    expect(waveBudget(2, 0)).toBe(84);
+    expect(waveBudget(3, 5)).toBe(210);
   });
   it("plan spends (nearly) the whole budget and is deterministic", () => {
     const a = buildWavePlan(new Rng(7), 2, 3);
@@ -149,8 +149,8 @@ describe("onboarding gating (difficulty pass)", () => {
   it("spawn pacing ramps within an arena and early alive cap is 16", () => {
     const s = createWorld(5, 1);
     expect(aliveCap(s)).toBe(16);
-    expect(spawnIntervalTicks(s)).toBe(56);
+    expect(spawnIntervalTicks(s)).toBe(50);
     s.wavePlanIndex = s.wavePlan.length;
-    expect(spawnIntervalTicks(s)).toBe(26);
+    expect(spawnIntervalTicks(s)).toBe(22);
   });
 });

@@ -42,7 +42,7 @@ describe("shop (replaces portal & fate temple)", () => {
     s.shared.gems = 50;
     expect(buyShopItem(s, 0, [])).toBe(true);
     expect(s.shared.gems).toBe(20);
-    expect(s.shared.damageMul).toBeCloseTo(1.12);
+    expect(s.shared.damageMul).toBeCloseTo(1.10);
     expect(s.shopStock[0]?.sold).toBe(true);
     expect(buyShopItem(s, 0, [])).toBe(false); // already sold
     expect(s.shared.gems).toBe(20);
@@ -196,6 +196,7 @@ describe("game over", () => {
     s.nextSpawnTick = Number.MAX_SAFE_INTEGER;
     const p = s.players[0]; if (!p) throw new Error("player");
     p.hp = 5;
+    p.shields = 0; // no Life: this death ends the run
     spawnEnemy(s, "swarmer", p.x, p.y);
     const evs = stepWorld(s, emptyInputFrame(s.tick, 1));
     expect(p.hp).toBe(0);

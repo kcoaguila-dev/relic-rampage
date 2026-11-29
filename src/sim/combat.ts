@@ -16,8 +16,8 @@ export const SWARMER_HP = 30;
 export const SWARMER_SPEED = 145;
 export const SWARMER_RADIUS = 16;
 export const CONTACT_DAMAGE = 10;
-export const SPIT_DAMAGE = 8;
-export const SPIT_SPEED = 380;
+export const SPIT_DAMAGE = 11;
+export const SPIT_SPEED = 420;
 export const SPIT_COOLDOWN_TICKS = 150;
 export const SPIT_RANGE = 580;
 export const TOTEM_SPAWN_TICKS = 180;
@@ -31,15 +31,26 @@ export function clampEnemyToArena(e: EnemyState): void {
 }
 
 // ---------------- spawning ----------------
+/** Enemy HP scaling by campaign position. Base HP used to be flat for
+ *  the whole run while the shop compounded player damage — Acts 2–3
+ *  were out-scaled into a victory lap. Now: +35% per act after the
+ *  first and +5% per arena, and Endless acts keep climbing (+50% per
+ *  act past Act 3 on top of the Act-3 level). */
+export function actHpMul(actIndex: number, arenaIndex: number): number {
+  const arena = 0.05 * arenaIndex;
+  if (actIndex <= 3) return 1 + 0.35 * (actIndex - 1) + arena;
+  return 1.7 + 0.5 * (actIndex - 3) + arena;
+}
+
 export function spawnEnemy(state: WorldState, kind: string, x: number, y: number, elite = false): EnemyState {
   const def = ENEMIES[kind] ?? ENEMIES["swarmer"];
   if (!def) throw new Error("enemy table empty");
-  const hpMul = elite ? 3 : 1;
+  const hpMul = (elite ? 3 : 1) * actHpMul(state.actIndex, state.arenaIndex);
   const e: EnemyState = {
     id: state.nextEntityId++, kind: def.id, x, y, vx: 0, vy: 0,
-    hp: def.hp * hpMul, maxHp: def.hp * hpMul, hitFlashTicks: 0, attackCooldownTicks: 0,
+    hp: Math.round(def.hp * hpMul), maxHp: Math.round(def.hp * hpMul), hitFlashTicks: 0, attackCooldownTicks: 0,
     radius: Math.round(def.radius * (elite ? 1.35 : 1)), speed: def.speed * (elite ? 0.92 : 1), contactDamage: Math.round(def.contactDamage * (elite ? 1.5 : 1)),
-    shieldHp: def.shieldHp * hpMul, maxShieldHp: def.shieldHp * hpMul,
+    shieldHp: Math.round(def.shieldHp * hpMul), maxShieldHp: Math.round(def.shieldHp * hpMul),
     shootCooldownTicks: SPIT_COOLDOWN_TICKS, spawnCooldownTicks: TOTEM_SPAWN_TICKS,
     markedTicks: 0,
     elite,
@@ -417,7 +428,7 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
           const a = (i / burstN) * Math.PI * 2 + state.tick / 60;
           slot.id = state.nextEntityId++; slot.ownerId = -1; slot.friendly = false;
           slot.x = e.x; slot.y = e.y; slot.vx = Math.cos(a) * 300; slot.vy = Math.sin(a) * 300;
-          slot.damage = 10; slot.lifeTicks = 130; slot.pierce = false; slot.hitEnemyIds = []; slot.bouncesLeft = 0;
+          slot.damage = 13; slot.lifeTicks = 130; slot.pierce = false; slot.hitEnemyIds = []; slot.bouncesLeft = 0;
         }
         e.shootCooldownTicks = fury ? 170 : 240;
       }

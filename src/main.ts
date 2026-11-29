@@ -365,9 +365,6 @@ async function boot(): Promise<void> {
       acc += elapsed;
       while (acc >= FIXED_DT) {
         synth.beginTick(); // one voice budget per simulation step, shared by shoot()/handle()
-        // Shield counts before this step, so the FLAWLESS_CLEAR banner can
-        // tell a real Aegis gain from an already-capped team.
-        const shieldsBefore = state.players.map((p) => p.shields);
         let events: SimEvent[];
         if (online?.session) {
           // Online: the lockstep session owns the world; feed it player 1's
@@ -389,13 +386,18 @@ async function boot(): Promise<void> {
         // Flawless clear: gold banner (the synth plays the chime). Reuses the
         // arena banner elements; the next arena intro resets the color.
         // Shown in online co-op too — the lockstep events reach every peer.
-        // If every hero was already at the Aegis cap (3), no charge was
-        // gained, so the sub-line says MAX instead of +1.
         if (events.some((e) => e.type === "FLAWLESS_CLEAR") && bannerEl && bannerMain && bannerSub) {
           bannerMain.textContent = "✦ FLAWLESS CLEAR ✦";
           bannerMain.style.color = "#ffd60a";
-          const shieldGained = state.players.some((p, i) => p.shields > (shieldsBefore[i] ?? 0));
-          bannerSub.textContent = shieldGained ? "+10 💎 · +1 🛡 AEGIS CHARGE" : "+10 💎 · MAX 🛡️";
+          bannerSub.textContent = "+10 💎";
+          bannerEl.style.opacity = "1";
+          bannerShownAt = now;
+        }
+        // Boss bounty: a Life earned reads as its own banner moment.
+        if (events.some((e) => e.type === "LIFE_EARNED") && bannerEl && bannerMain && bannerSub) {
+          bannerMain.textContent = "♥ +1 LIFE ♥";
+          bannerMain.style.color = "#4dd8ff";
+          bannerSub.textContent = "BOSS DOWN — EVERY HERO GAINS A LIFE";
           bannerEl.style.opacity = "1";
           bannerShownAt = now;
         }

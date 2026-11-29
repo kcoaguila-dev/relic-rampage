@@ -30,9 +30,9 @@ export function handleKillDrops(state: WorldState, x: number, y: number, rngNext
     dropPickup(state, "weapon", x + rngRange(-24, 24), y, 0, wid);
   }
   if (state.shared.totalKills % 50 === 0) dropPickup(state, "nuke", x, y + 20, 1);
-  // Sustain: ~3% heart drop (heals 30). Survivor-likes budget a 20-30% heal every 1-3 min;
-  // Relic Rampage previously had ZERO healing across an 18-arena run.
-  if (rngNextInt(1000) < 30) dropPickup(state, "heart", x + rngRange(-18, 18), y + rngRange(-18, 18), 30);
+  // Sustain: ~2% heart drop (heals 30). Tightened from 3% in the
+  // Lives-and-harder pass: healing is a budget, not a faucet.
+  if (rngNextInt(1000) < 20) dropPickup(state, "heart", x + rngRange(-18, 18), y + rngRange(-18, 18), 30);
 }
 
 export function addMultiplierProgress(state: WorldState, amount: number, events: SimEvent[]): void {

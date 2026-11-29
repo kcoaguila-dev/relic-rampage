@@ -147,6 +147,7 @@ export type SimEvent =
   | { type: "BOSS_SPAWNED"; actIndex: number }
   | { type: "BOSS_ENRAGE"; actIndex: number }
   | { type: "FLAWLESS_CLEAR"; arenaIndex: number }
+  | { type: "LIFE_EARNED"; arenaIndex: number }
   | { type: "SHIELD_SAVED"; playerId: number }
   | { type: "ACT_COMPLETED"; actIndex: number }
   | { type: "FATE_CHOSEN"; playerId: number; fate: FateId }

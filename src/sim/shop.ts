@@ -30,7 +30,7 @@ const POOL: readonly ItemDef[] = [
   { itemId: "dash", base: 35, weight: 14 },
   { itemId: "magnet", base: 25, weight: 12 },
   { itemId: "heal", base: 20, weight: 12 },
-  { itemId: "shield", base: 30, weight: 10 },
+  { itemId: "shield", base: 45, weight: 7 }, // an Extra Life: the premium defensive buy
   { itemId: "nuke", base: 30, weight: 10 },
 ];
 
@@ -120,6 +120,7 @@ export function buyShopItem(state: WorldState, index: number, events: SimEvent[]
   const item = state.shopStock[index];
   if (!item || item.sold || state.shared.gems < item.price) return false;
   // Validate effects that can fail BEFORE charging.
+  if (item.itemId === "shield" && state.players.every((p) => p.shields >= 3)) return false; // Lives capped at 3
   let fateTarget: PlayerState | null = null;
   if (item.itemId === "fate") {
     fateTarget = fateTargetPlayer(state);
@@ -130,14 +131,14 @@ export function buyShopItem(state: WorldState, index: number, events: SimEvent[]
   const s = state.shared;
   switch (item.itemId) {
     case "fate": if (fateTarget && item.fateId) grantFate(state, fateTarget.id, item.fateId, events); break;
-    case "damage": s.damageMul = round4(s.damageMul * 1.12); break;
+    case "damage": s.damageMul = round4(s.damageMul * 1.10); break;
     case "speed": s.speedMul = round4(s.speedMul * 1.08); break;
     case "dash": s.dashCdMul = Math.max(0.4, round4(s.dashCdMul * 0.85)); break;
     case "magnet": s.magnetMul = round4(s.magnetMul * 1.4); break;
     case "maxhp": for (const p of state.players) { p.maxHp += 25; p.hp = Math.min(p.maxHp, p.hp + 25); } break;
     case "heal": for (const p of state.players) { p.hp = Math.min(p.maxHp, p.hp + 50); } break;
     case "nuke": for (const p of state.players) { p.nukes += 1; } break;
-    case "shield": for (const p of state.players) { p.shields += 1; } break;
+    case "shield": for (const p of state.players) { if (p.shields < 3) p.shields += 1; } break; // +1 Life per hero
     default: break;
   }
   events.push({ type: "SHOP_PURCHASE", itemId: item.itemId });

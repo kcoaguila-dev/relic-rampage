@@ -8,7 +8,7 @@ import type { Rng } from "./rng.js";
 export const MAX_ENEMY_PROJECTILES = 32;
 export function maxActiveEnemies(actIndex: number): number { return 120 + actIndex * 40; }
 export function waveBudget(actIndex: number, arenaIndex: number): number {
-  return 25 + (actIndex - 1) * 45 + arenaIndex * 12;
+  return Math.round((25 + (actIndex - 1) * 45 + arenaIndex * 12) * 1.2);
 }
 export const ENRAGE_START_TICKS = 90 * 60;
 export const ENRAGE_STEP_TICKS = 15 * 60;
@@ -73,9 +73,9 @@ export function buildWavePlan(rng: Rng, actIndex: number, arenaIndex: number): s
  *  act number — deterministic, snapshot- and lockstep-safe. */
 export interface EndlessModifier { id: string; name: string; budgetMul: number; speedMul: number; eliteEvery: number; }
 const ENDLESS_MODIFIERS: readonly EndlessModifier[] = [
-  { id: "surge", name: "SWARM SURGE", budgetMul: 1.35, speedMul: 1, eliteEvery: 13 },
-  { id: "tempest", name: "GLASS TEMPEST", budgetMul: 1.15, speedMul: 1.12, eliteEvery: 13 },
-  { id: "horde", name: "ELITE HORDE", budgetMul: 1.2, speedMul: 1, eliteEvery: 7 },
+  { id: "surge", name: "SWARM SURGE", budgetMul: 1.5, speedMul: 1, eliteEvery: 13 },
+  { id: "tempest", name: "GLASS TEMPEST", budgetMul: 1.3, speedMul: 1.18, eliteEvery: 13 },
+  { id: "horde", name: "ELITE HORDE", budgetMul: 1.35, speedMul: 1, eliteEvery: 6 },
 ];
 export function endlessModifierFor(actIndex: number): EndlessModifier | null {
   if (actIndex < 4) return null;
@@ -99,7 +99,7 @@ export const SPAWN_INTERVAL_TICKS = 40;
 /** Spawn pacing ramps WITHIN an arena: ~0.93s apart at the start, ~0.43s at the end. */
 export function spawnIntervalTicks(state: WorldState): number {
   const progress = state.wavePlan.length > 0 ? state.wavePlanIndex / state.wavePlan.length : 1;
-  return Math.round(56 - 30 * Math.min(1, progress));
+  return Math.round(50 - 28 * Math.min(1, progress));
 }
 /** Alive cap: early arenas stay readable (16) and grow per stage; act cap still applies. */
 export function aliveCap(state: WorldState): number {
@@ -169,15 +169,20 @@ export function stepWaveDirector(state: WorldState, rng: Rng, events: SimEvent[]
   } else if (state.enemies.every((e) => e.hp <= 0) && !state.arenaClearedPending) {
     state.arenaClearedPending = true;
     events.push({ type: "ARENA_CLEARED", arenaIndex: state.arenaIndex });
-    // Hitless bonus: clearing without a single PLAYER_HURT pays +10 gems
-    // and +1 Aegis shield charge per hero (granted up to a cap of 3 — the
-    // game's shields are charges that block one death, not an HP pool, so
-    // the brief's "+15 Shield" lands as one charge). FLAWLESS_CLEAR drives
-    // the gold banner + chime on the render side.
+    // Hitless bonus: clearing without a single PLAYER_HURT pays +10 gems.
+    // (Lives no longer farm from flawless clears — they are earned from
+    // boss kills and bought in the shop, so the mistake budget stays
+    // scarce.) FLAWLESS_CLEAR drives the gold banner + chime render-side.
     if (!state.arenaHitTaken) {
       state.shared.gems += 10;
-      for (const p of state.players) if (p.shields < 3) p.shields += 1;
       events.push({ type: "FLAWLESS_CLEAR", arenaIndex: state.arenaIndex });
+    }
+    // Boss bounty: felling an act boss earns every hero +1 Life (the
+    // revive charge in p.shields, capped at 3).
+    if (state.arenaIndex === BOSS_ARENA_INDEX) {
+      let gained = false;
+      for (const p of state.players) if (p.shields < 3) { p.shields += 1; gained = true; }
+      if (gained) events.push({ type: "LIFE_EARNED", arenaIndex: state.arenaIndex });
     }
     triggerLootVacuum(state);
   }
