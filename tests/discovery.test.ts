@@ -31,11 +31,13 @@ describe("discovery ladder (enemy kinds unlock across the whole campaign)", () =
     const act3 = kindsAt(3, 4);
     expect(act3.has("hexer")).toBe(true);
   });
-  it("arena 1 still onboards with swarmers and runners only", () => {
+  it("arena 1 onboards with swarmers, runners and a sprinkling of spitters (ranged pressure from stage 0)", () => {
+    let spittersSeen = 0;
     for (let seed = 0; seed < 8; seed++) {
       const plan = buildWavePlan(new Rng(seed), 1, 0);
-      expect(new Set(plan)).toEqual(new Set(["swarmer", "runner"]));
+      for (const k of plan) { expect(["swarmer", "runner", "spitter"]).toContain(k); if (k === "spitter") spittersSeen++; }
     }
+    expect(spittersSeen).toBeGreaterThan(0); // ranged enemies exist from the very first stage
   });
 });
 

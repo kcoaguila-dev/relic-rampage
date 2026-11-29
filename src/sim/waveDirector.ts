@@ -29,8 +29,14 @@ export function globalStage(actIndex: number, arenaIndex: number): number { retu
 /** Spend the token budget deterministically. Enemy kinds are introduced
  *  GRADUALLY across the whole campaign (the discovery ladder is the run's
  *  spine — front-loading it made Acts 2-3 feel like repeats):
- *  runner 0, spitter 2, brute 4, totem 5, splitter 8 (Act 2), charger 9,
- *  hexer 17 (Act 3). Totems and hexers capped at 2 per arena. */
+ *  runner 0, spitter 0, brute 4, totem 5, splitter 8 (Act 2), charger 9,
+ *  hexer 17 (Act 3). Totems and hexers capped at 2 per arena.
+ *  Spitter exception (Kazuo): a RANGED enemy exists from the very first
+ *  arena — under stop-to-shoot, an all-melee opener teaches nothing (you
+ *  can stand still and fire freely); a few spitters from stage 0 make the
+ *  move-stop-shoot rhythm necessary from the first minute. Its weight
+ *  ramps 6 -> 8 -> 10 across Act 1's first arenas so the dose stays a
+ *  sprinkling, not a flood. */
 export function buildWavePlan(rng: Rng, actIndex: number, arenaIndex: number): string[] {
   let budget = Math.round(waveBudget(actIndex, arenaIndex) * (endlessModifierFor(actIndex)?.budgetMul ?? 1));
   const plan: string[] = [];
@@ -40,7 +46,7 @@ export function buildWavePlan(rng: Rng, actIndex: number, arenaIndex: number): s
   const weights: Array<[string, number]> = [
     ["swarmer", 46],
     ["runner", g === 0 ? 12 : 26],
-    ["spitter", g >= 2 ? (actIndex >= 2 ? 14 : 10) : 0],
+    ["spitter", g === 0 ? 6 : g === 1 ? 8 : (actIndex >= 2 ? 14 : 10)],
     ["brute", g >= 4 ? 9 : 0],
     ["totem", g >= 5 ? 5 : 0],
     ["splitter", g >= 8 ? 8 : 0],

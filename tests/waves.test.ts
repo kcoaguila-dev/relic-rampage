@@ -133,15 +133,16 @@ describe("destructible arenas", () => {
 });
 
 describe("onboarding gating (difficulty pass)", () => {
-  it("arena 1 contains only swarmers and runners — no spitters, brutes or totems", () => {
+  it("arena 1 contains swarmers, runners and spitters — no brutes or totems", () => {
     for (const seed of [1, 7, 42, 99]) {
       const plan = buildWavePlan(new Rng(seed), 1, 0);
       expect(plan.length).toBeGreaterThan(10);
-      expect(plan.every((k) => k === "swarmer" || k === "runner")).toBe(true);
+      expect(plan.every((k) => k === "swarmer" || k === "runner" || k === "spitter")).toBe(true);
     }
   });
-  it("spitters arrive at arena 2, brutes at arena 3, totems at arena 4", () => {
+  it("spitters are present from arena 1; brutes and totems still arrive later", () => {
     const kinds = (a: number, ar: number) => new Set(buildWavePlan(new Rng(3), a, ar));
+    expect(kinds(1, 0).has("spitter")).toBe(true);
     expect(kinds(1, 1).has("brute")).toBe(false);
     expect(kinds(1, 2).has("totem")).toBe(false);
   });
