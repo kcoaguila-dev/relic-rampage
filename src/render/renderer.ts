@@ -134,6 +134,9 @@ export class Renderer {
   aimReticle: { x: number; y: number } | null = null;
   /** Transient chain-lightning bolts from CHAIN_ARC events (~8 ticks). */
   private arcs: { x1: number; y1: number; x2: number; y2: number; ttl: number; max: number }[] = [];
+  /** Muzzle flashes (render-only): pushed on a rifle-class projectile's
+   *  first sight, drawn for 3 ticks at the barrel tip. */
+  private flashes: { x: number; y: number; angle: number; untilTick: number }[] = [];
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ background: PALETTE.floor, antialias: true, resizeTo: window });
     parent.appendChild(this.app.canvas);
@@ -360,20 +363,17 @@ export class Renderer {
     g.rect(0, 0, 10, ARENA_HEIGHT).fill({ color: 0x232838, alpha: 0.9 });
     g.rect(ARENA_WIDTH - 10, 0, 10, ARENA_HEIGHT).fill({ color: 0x232838, alpha: 0.9 });
     g.rect(10, 10, ARENA_WIDTH - 20, ARENA_HEIGHT - 20).stroke({ width: 2, color: 0xc9a227, alpha: 0.45 });
-    // Corner braziers sit ON the perimeter wall corners (fx layer, so the
-    // wall never paints over them): dark iron bowl, rim, and a flickering
-    // two-tone flame inside a warm glow.
-    const wallInset = state.arenaIndex === BOSS_ARENA_INDEX ? 48 : 144;
-    const wallBottomY = ARENA_HEIGHT - wallInset - 24 + wallInset / 2; // centre of the bottom wall band (the ring closes 24px shy of the edge — see perimeterObstacles)
-    for (const [bx, by] of [[wallInset / 2, wallInset / 2], [ARENA_WIDTH - wallInset / 2, wallInset / 2], [wallInset / 2, wallBottomY], [ARENA_WIDTH - wallInset / 2, wallBottomY]] as const) {
-      const flick = 0.82 + 0.18 * Math.sin(state.tick / 6 + bx * 0.7 + by * 1.3);
-      this.fx.circle(bx, by, 30).fill({ color: 0xff9f1c, alpha: 0.28 * flick });
-      this.fx.circle(bx, by, 17).fill({ color: 0xffb703, alpha: 0.30 * flick });
-      this.fx.circle(bx, by + 3, 9).fill({ color: 0x14161f, alpha: 1 });
-      this.fx.rect(bx - 10, by + 1, 20, 3).fill({ color: 0x232838, alpha: 1 });
-      this.fx.circle(bx, by - 4 - 2 * flick, 4.6).fill({ color: 0xff7b1c, alpha: 0.9 });
-      this.fx.circle(bx, by - 6 - 3 * flick, 2.8).fill({ color: 0xffd60a, alpha: 0.95 });
-    }
+    // Corner brazier positions: centred on the perimeter wall corners
+    // (top wall is always the 144px HUD-safe band; the bottom band
+    // centre follows the ring's 24px-shy close — see perimeterObstacles).
+    // The glow + sprite pass runs after the obstacle pass below, so the
+    // light spills over the wall face instead of being painted under it.
+    const sideInset = state.arenaIndex === BOSS_ARENA_INDEX ? 48 : 144;
+    const wallBottomY = ARENA_HEIGHT - sideInset - 24 + sideInset / 2;
+    const brazierCorners: ReadonlyArray<readonly [number, number]> = [
+      [sideInset / 2, 72], [ARENA_WIDTH - sideInset / 2, 72],
+      [sideInset / 2, wallBottomY], [ARENA_WIDTH - sideInset / 2, wallBottomY],
+    ];
     // Center floor mosaic, one per act (Endless cycles the three):
     // Act 1 Temple Brass, Act 2 Venom Grates, Act 3 Obsidian Sigils.
     const rcx = ARENA_WIDTH / 2, rcy = ARENA_HEIGHT / 2;
@@ -447,6 +447,26 @@ export class Renderer {
         this.fx.circle(o.x + o.w / 2, o.y + o.h / 2, 16).fill({ color: 0xff9500, alpha: 0.16 * pulse });
         this.fx.circle(o.x + o.w / 2, o.y + o.h / 2, 7).fill({ color: 0xff9500, alpha: pulse });
         this.fx.circle(o.x + o.w / 2, o.y + o.h / 2, 12).stroke({ width: 2, color: 0xff9500, alpha: 0.55 * pulse });
+      }
+    }
+    // Corner braziers: a flickering warm glow (alpha 0.16–0.22) spilling
+    // over the wall face, with the brazier pedestal sprite on top. The
+    // vector bowl/flame fallback stays for a missing texture.
+    const brazierTex = getSpriteTexture("brazier");
+    for (const [bx, by] of brazierCorners) {
+      const flick = 0.84 + 0.16 * Math.sin(state.tick / 6 + bx * 0.7 + by * 1.3);
+      g.circle(bx, by, 36).fill({ color: 0xff9f1c, alpha: 0.19 * flick + 0.03 });
+      g.circle(bx, by, 20).fill({ color: 0xffb703, alpha: 0.13 * flick + 0.02 });
+      if (brazierTex) {
+        const s = this.acquire("brazier", brazierTex);
+        s.position.set(bx, by);
+        s.anchor.set(0.5, 0.5);
+        s.width = 56; s.height = 56;
+      } else {
+        g.circle(bx, by + 3, 9).fill({ color: 0x14161f, alpha: 1 });
+        g.rect(bx - 10, by + 1, 20, 3).fill({ color: 0x232838, alpha: 1 });
+        g.circle(bx, by - 4 - 2 * flick, 4.6).fill({ color: 0xff7b1c, alpha: 0.9 });
+        g.circle(bx, by - 6 - 3 * flick, 2.8).fill({ color: 0xffd60a, alpha: 0.95 });
       }
     }
     // Floor traps: ONE plate sprite scaled to the trap's full footprint
@@ -558,6 +578,14 @@ export class Renderer {
       this.seenProjectiles.add(pr.id);
       const spd = Math.hypot(pr.vx, pr.vy) || 1;
       this.decals.push({ kind: "casing", x: pr.x - (pr.vx / spd) * 26 + (pr.vy / spd) * 8, y: pr.y - (pr.vy / spd) * 26 - (pr.vx / spd) * 8, angle: Math.atan2(pr.vy, pr.vx), seed: pr.id });
+      // Muzzle flash: rifle-class rounds (not railgun/sawblade/flame —
+      // same ballistic classification as the VFX loop) flash the barrel
+      // tip for 3 ticks. Projectiles spawn at the tip (owner + aim*26),
+      // so the first-seen position pulled back a touch IS the muzzle.
+      const isHeavyRound = spd >= 1500 || (pr.pierce && pr.damage >= 20) || (pr.pierce && spd <= 700);
+      if (!isHeavyRound) {
+        this.flashes.push({ x: pr.x - (pr.vx / spd) * 8, y: pr.y - (pr.vy / spd) * 8, angle: Math.atan2(pr.vy, pr.vx), untilTick: state.tick + 3 });
+      }
       // Minigun signature: crisp brass muzzle sparks on each new round
       // (1050 speed, no pierce — the base rifle is 950, the railgun pierces).
       if (!pr.pierce && spd >= 1000 && spd <= 1100) {
@@ -659,6 +687,7 @@ export class Renderer {
     // renderer classifies them cosmetically from their ballistics — the
     // four heavies are unmistakable (railgun 1700 speed; sawblade pierce +
     // 34 dmg; flamethrower pierce + 520 speed; minigun 1050, no pierce).
+    const bulletTex = getSpriteTexture("bullet_player");
     for (const pr of state.projectiles) {
       if (pr.lifeTicks <= 0) continue;
       if (!pr.friendly) { g.circle(pr.x, pr.y, 6).fill(PALETTE.spitter); continue; }
@@ -686,11 +715,33 @@ export class Renderer {
         // Expanding amber flame puff, fading over its 20-tick life.
         const age = Math.min(20, Math.max(0, 20 - pr.lifeTicks));
         g.circle(pr.x, pr.y, 6 + age * 0.85).fill({ color: age < 8 ? 0xffb703 : 0xfb8500, alpha: 0.16 + 0.4 * (pr.lifeTicks / 20) });
+      } else if (bulletTex) {
+        // Standard rounds (rifle / minigun) wear the bullet_player
+        // sprite: nose-weighted anchor (0.65, 0.5) so the body trails
+        // the tip, rotated along the velocity.
+        const s = this.acquire("bullet_player", bulletTex);
+        s.position.set(pr.x, pr.y);
+        s.anchor.set(0.65, 0.5);
+        s.rotation = Math.atan2(pr.vy, pr.vx);
+        s.width = 32; s.height = 32 * (bulletTex.height / bulletTex.width);
       } else {
         g.circle(pr.x, pr.y, 5).fill(PALETTE.player);
         g.circle(pr.x, pr.y, 2).fill(PALETTE.playerCore);
       }
     }
+    // Muzzle flashes: 3-tick star bursts at the barrel tips (spawned in
+    // the first-sight loop above).
+    const flashTex = getSpriteTexture("muzzle_flash");
+    if (flashTex) {
+      this.flashes = this.flashes.filter((f) => state.tick <= f.untilTick);
+      for (const f of this.flashes) {
+        const s = this.acquire("muzzle_flash", flashTex);
+        s.position.set(f.x, f.y);
+        s.anchor.set(0.5, 0.5);
+        s.rotation = f.angle;
+        s.width = 24; s.height = 24; s.alpha = 0.95;
+      }
+    } else this.flashes.length = 0;
     const playerColors = [PALETTE.player, PALETTE.gem, PALETTE.multiplier, PALETTE.key];
     for (const p of state.players) {
       const prevHp = this.playerPrevHp.get(p.id);

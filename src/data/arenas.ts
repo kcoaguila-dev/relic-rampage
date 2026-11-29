@@ -110,12 +110,16 @@ export function arenaInset(bossArena: boolean): number { return bossArena ? 48 :
  *  tile boundary instead, leaving a 24px dead strip below it. */
 export function perimeterObstacles(bossArena: boolean): CoverState[] {
   const inset = arenaInset(bossArena);
+  // HUD safe zone: the TOP wall is always 144 thick (even on boss
+  // arenas, whose other sides stay at 48) so nothing can walk, spawn,
+  // or drop behind the top HUD cards (they reach ~112px down).
+  const top = 144;
   const bottomY = ARENA_HEIGHT - inset - 24;
   return [
-    cover(0, 0, ARENA_WIDTH, inset, false),
+    cover(0, 0, ARENA_WIDTH, top, false),
     cover(0, bottomY, ARENA_WIDTH, inset, false),
-    cover(0, inset, inset, bottomY - inset, false),
-    cover(ARENA_WIDTH - inset, inset, inset, bottomY - inset, false),
+    cover(0, top, inset, bottomY - top, false),
+    cover(ARENA_WIDTH - inset, top, inset, bottomY - top, false),
   ];
 }
 export function arenaName(arenaIndex: number): string {

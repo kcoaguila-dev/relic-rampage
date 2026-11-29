@@ -74,8 +74,10 @@ async function boot(): Promise<void> {
   const settings = (() => { try { return JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as { shake?: number; colorblind?: boolean; muted?: boolean; assist?: boolean }; } catch { return {}; } })();
   const shakeInput = document.getElementById("set-shake") as HTMLInputElement | null;
   const cbInput = document.getElementById("set-colorblind") as HTMLInputElement | null;
-  const muteInput = document.getElementById("set-mute") as HTMLInputElement | null;
   const assistInput = document.getElementById("set-assist") as HTMLInputElement | null;
+  // Mute lives on the HUD pill only (the pause card no longer duplicates
+  // it as a checkbox); this boolean is the single source of truth.
+  let mutedSetting = settings.muted ?? false;
   // Auto-Aim assist: undefined = automatic (InputManager falls back to the
   // device default — on for touch, off for twin-stick desktop/gamepad).
   let assistSetting: boolean | undefined = settings.assist;
@@ -83,17 +85,15 @@ async function boot(): Promise<void> {
     const shake = Math.min(100, Math.max(0, Number(shakeInput?.value ?? settings.shake ?? 100)));
     renderer.camera.shakeScale = shake / 100;
     applyPalette(cbInput?.checked ?? settings.colorblind ? "colorblind" : "default");
-    synth.setMuted(muteInput?.checked ?? settings.muted ?? false);
-    try { localStorage.setItem(settingsKey, JSON.stringify({ shake, colorblind: cbInput?.checked ?? false, muted: muteInput?.checked ?? false, assist: assistSetting })); } catch { /* noop */ }
+    synth.setMuted(mutedSetting);
+    try { localStorage.setItem(settingsKey, JSON.stringify({ shake, colorblind: cbInput?.checked ?? false, muted: mutedSetting, assist: assistSetting })); } catch { /* noop */ }
   };
   if (shakeInput) shakeInput.value = String(settings.shake ?? 100);
   if (cbInput) cbInput.checked = settings.colorblind ?? false;
-  if (muteInput) muteInput.checked = settings.muted ?? false;
   if (typeof settings.assist === "boolean") input.assistOverride = settings.assist;
   if (assistInput) assistInput.checked = settings.assist ?? (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
   shakeInput?.addEventListener("input", applySettings);
   cbInput?.addEventListener("change", applySettings);
-  muteInput?.addEventListener("change", applySettings);
   assistInput?.addEventListener("change", () => { assistSetting = assistInput.checked; input.assistOverride = assistInput.checked; applySettings(); });
   applySettings();
   window.addEventListener("keydown", (e) => { if (e.key === "F3") { e.preventDefault(); renderer.debugOverlay = !renderer.debugOverlay; } });
@@ -118,9 +118,8 @@ async function boot(): Promise<void> {
   // stay reachable during play; the full settings moved into the pause card.
   document.getElementById("btn-pause-pill")?.addEventListener("click", () => setPaused(true));
   const mutePill = document.getElementById("btn-mute-pill");
-  const syncMutePill = (): void => { if (mutePill) mutePill.textContent = (muteInput?.checked ?? false) ? "🔇 Muted" : "🔊 Sound on"; };
-  mutePill?.addEventListener("click", () => { muteInput?.click(); syncMutePill(); });
-  muteInput?.addEventListener("change", syncMutePill);
+  const syncMutePill = (): void => { if (mutePill) mutePill.textContent = mutedSetting ? "🔇" : "🔊"; };
+  mutePill?.addEventListener("click", () => { mutedSetting = !mutedSetting; applySettings(); syncMutePill(); });
   syncMutePill();
   // Combat chrome cleanup (bug fix 4): the Online Co-op box (bottom-left)
   // and the Checkpoint/Save bar (bottom-right) hide during active combat
@@ -244,6 +243,20 @@ async function boot(): Promise<void> {
     closeTitle();
     setPaused(false);
   });
+  // Pause-card run actions: Restart re-runs startRun with the current
+  // party size (fresh world, same hero order); Quit returns to the title
+  // (leaving any online session first, mirroring startRun).
+  document.getElementById("btn-restart")?.addEventListener("click", () => startRun(state.players.length));
+  document.getElementById("btn-quit-title")?.addEventListener("click", () => {
+    if (online) { online.leave(); online = null; const sb = document.getElementById("savebar"); if (sb) sb.style.display = ""; }
+    titleOpen = true;
+    document.body.classList.add("title-open");
+    if (titleEl) titleEl.style.display = "flex";
+    renderCards();
+    setPaused(false);
+  });
+  const pauseControls = document.getElementById("pause-controls");
+  document.getElementById("btn-controls")?.addEventListener("click", () => { if (pauseControls) pauseControls.style.display = pauseControls.style.display === "none" ? "block" : "none"; });
   window.addEventListener("keydown", (e) => {
     if (!titleOpen) return;
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;

@@ -20,7 +20,7 @@
   #app{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
   canvas{display:block}
   /* HUD: soft rounded sticker panel */
-  #hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none;z-index:5;font-size:13px;font-weight:500;line-height:1.55;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+  #hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;pointer-events:none;z-index:5;padding-right:96px;box-sizing:border-box;font-size:13px;font-weight:500;line-height:1.55;text-shadow:0 1px 2px rgba(0,0,0,.8)}
   #hud b{font-weight:800;font-size:15px;background:linear-gradient(90deg,var(--cyan),var(--pink));-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:.08em}
   /* Shared chibi panel + button look for settings / online / save bars */
   .chibi-panel{background:var(--panel);border:2px solid var(--line);border-radius:16px;box-shadow:0 4px 0 rgba(0,0,0,.45);backdrop-filter:blur(3px)}
@@ -98,11 +98,11 @@
 #modal button.cant-afford{opacity:.55}
 #modal button.cant-afford .portal-art{filter:grayscale(.8)}
 #modal button.primary-cyan{border-color:var(--cyan);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 16px rgba(0,229,255,.45)}
-#pause .card{background:linear-gradient(165deg,#241536 0%,#171226 55%,#101623 100%);border:3px solid var(--ink);outline:2px solid var(--violet);border-radius:22px;padding:26px 34px;max-width:420px;display:flex;flex-direction:column;gap:12px;align-items:center;box-shadow:0 10px 0 rgba(0,0,0,.5),0 0 34px rgba(191,90,242,.35);color:var(--text);text-align:center}
-#pause .card h2{margin:0;font-weight:800;font-size:26px;letter-spacing:.03em;background:linear-gradient(90deg,var(--gold),var(--pink),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
-#pause .card p{margin:0;line-height:1.7;font-size:13px;opacity:.9}
-#pause button{background:linear-gradient(180deg,#352c58,#1d2230);color:var(--text);border:2px solid var(--line);border-radius:999px;padding:11px 22px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:800;box-shadow:0 4px 0 rgba(0,0,0,.5)}
-#pause button:hover{border-color:var(--cyan)}
+#pause .card{background:linear-gradient(180deg,#2B3245 0,#1D2230 16px,#161A26 100%);border:3px solid var(--ink);outline:2px solid #c9a227;border-radius:4px;padding:22px 30px;max-width:420px;display:flex;flex-direction:column;gap:11px;align-items:center;box-shadow:0 6px 0 rgba(0,0,0,.55),inset 0 0 0 2px rgba(201,162,39,.22);color:var(--text);text-align:center}
+#pause .card h2{margin:0;font-weight:800;font-size:25px;letter-spacing:.14em;color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.65)}
+#pause .card p{margin:0;line-height:1.7;font-size:12.5px;opacity:.85}
+#pause button{background:linear-gradient(180deg,#2B3245,#1D2230);color:var(--text);border:2px solid var(--ink);outline:1px solid rgba(201,162,39,.65);border-radius:3px;padding:10px 20px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:800;letter-spacing:.04em;box-shadow:0 4px 0 rgba(0,0,0,.5)}
+#pause button:hover{outline-color:#c9a227;color:var(--gold)}
   /* Scrollable overlays: the card centers via margin:auto when it fits and
      scrolls fully (top reachable, footer reachable) when it does not — a
      phone in portrait is shorter than the shop card, and a non-scrolling
@@ -176,15 +176,16 @@
 <div class="card">
 <img id="pause-hero" src="data:image/png;base64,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" alt="" width="84" height="84" style="image-rendering:pixelated"/>
 <h2>⏸ PAUSED</h2>
-<p>Move <b>WASD / left stick</b> · Aim <b>mouse / right stick</b> · Fire <b>click / trigger</b><br/>Dash <b>Shift / Space</b> · Nuke <b>Q</b> · Pause <b>Esc / P</b> · Touch: one stick + auto-aim — <b>stop to shoot</b></p>
 <button id="btn-resume">▶ Resume</button>
-<div id="settings" style="margin-top:4px;font-size:12px;font-weight:500;line-height:2"><div style="font-weight:800;letter-spacing:.14em;opacity:.75;font-size:11px">SETTINGS</div><label>💥 Shake <input id="set-shake" type="range" min="0" max="100" value="100" style="width:90px;vertical-align:middle"/></label>
-<label style="margin-left:8px"><input id="set-colorblind" type="checkbox"/> 🌈 Colorblind palette</label>
-<label style="margin-left:8px"><input id="set-mute" type="checkbox"/> 🔇 Mute</label>
-<label style="margin-left:8px"><input id="set-assist" type="checkbox"/> 🎯 Auto-Aim / Stop-to-Shoot</label>
-<span style="opacity:.7;margin-left:8px">F3 = debug overlay</span>
-<span style="opacity:.7;margin-left:8px">⏸ Esc = pause</span>
+<button id="btn-restart">↻ Restart Run</button>
+<button id="btn-quit-title">🏠 Quit to Title</button>
+<div id="settings" style="margin-top:4px;font-size:12px;font-weight:500;line-height:2"><div style="font-weight:800;letter-spacing:.14em;opacity:.75;font-size:11px">SETTINGS</div><label>💥 Screen Shake <input id="set-shake" type="range" min="0" max="100" value="100" style="width:90px;vertical-align:middle"/></label>
+<label style="margin-left:8px"><input id="set-colorblind" type="checkbox"/> 🌈 Colorblind</label>
+<label style="margin-left:8px"><input id="set-assist" type="checkbox"/> 🎯 Auto-Aim</label>
 </div>
+<button id="btn-controls" class="mini">[?] Controls</button>
+<div id="pause-controls" style="display:none;font-size:12px;line-height:1.8;opacity:.85">Move <b>WASD / left stick</b> · Aim <b>mouse / right stick</b> · Fire <b>click / trigger</b><br/>Dash <b>Shift / Space</b> · Nuke <b>Q</b> · Pause <b>Esc / P</b><br/>Touch: one stick + auto-aim — <b>stop to shoot</b></div>
+<div class="foot">WASD move · mouse aim · click fire · Shift dash · Q nuke</div>
 </div>
 </div>
 <div id="savebar" style="position:fixed;right:12px;bottom:12px;display:flex;gap:6px;z-index:9">
@@ -239,7 +240,7 @@
 <div id="banner-main" style="font-weight:800;font-size:clamp(22px,4vw,38px);letter-spacing:.14em;text-shadow:0 3px 0 rgba(0,0,0,.6)"></div>
 <div id="banner-sub" style="font-weight:800;font-size:clamp(12px,2vw,17px);letter-spacing:.3em;color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.6);margin-top:4px"></div>
 </div>
-<div id="syspill" style="position:fixed;right:12px;top:150px;z-index:9;display:flex;gap:6px"><button id="btn-pause-pill" class="chibi-btn">⏸ [Esc] Pause</button><button id="btn-mute-pill" class="chibi-btn">🔊 Sound on</button></div>
+<div id="syspill" style="position:fixed;right:10px;top:10px;z-index:9;display:flex;gap:6px"><button id="btn-pause-pill" class="chibi-btn" title="Pause [Esc]" style="padding:6px 10px;font-size:15px;line-height:1">⏸</button><button id="btn-mute-pill" class="chibi-btn" title="Sound on/off" style="padding:6px 10px;font-size:15px;line-height:1">🔊</button></div>
 <div id="hud"><b>🔮 HEX &amp; HOLLOWPOINT</b> — loading…<br/><span id="debug-stats">tick 0 · fps 0</span></div>
 <script type="module" src="/src/main.ts"></script>
 <script>

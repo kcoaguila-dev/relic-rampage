@@ -18,11 +18,12 @@ export function spriteSource(path: string): string {
  * entity. Boot never waits on sprites: loadSprites() is fire-and-forget.
  */
 export type SpriteKey =
-  | "player" | "player2" | "player3" | "player4" | "swarmer" | "runner" | "spitter" | "brute" | "totem" | "charger" | "hexer"
+  | "player" | "player2" | "player3" | "player4" | "swarmer" | "runner" | "spitter" | "brute" | "totem" | "charger" | "hexer" | "splitter" | "mini"
   | "boss_act1" | "boss_act2" | "boss_act3"
   | "weapon_rifle" | "weapon_minigun" | "weapon_flamethrower" | "weapon_sawblade" | "weapon_railgun"
   | "gem" | "key" | "heart" | "nuke"
-  | "tile_floor" | "tile_wall" | "tile_cover" | "urn_explosive" | "trap_plate" | "trap_active";
+  | "tile_floor" | "tile_wall" | "tile_cover" | "urn_explosive" | "trap_plate" | "trap_active"
+  | "bullet_player" | "muzzle_flash" | "brazier";
 
 export const SPRITE_PATHS: Readonly<Record<SpriteKey, string>> = {
   player: "assets/sprites/player.png",
@@ -36,6 +37,8 @@ export const SPRITE_PATHS: Readonly<Record<SpriteKey, string>> = {
   totem: "assets/sprites/totem.png",
   charger: "assets/sprites/charger.png",
   hexer: "assets/sprites/hexer.png",
+  splitter: "assets/sprites/splitter.png",
+  mini: "assets/sprites/mini.png",
   boss_act1: "assets/sprites/boss_act1.png",
   boss_act2: "assets/sprites/boss_act2.png",
   boss_act3: "assets/sprites/boss_act3.png",
@@ -54,6 +57,9 @@ export const SPRITE_PATHS: Readonly<Record<SpriteKey, string>> = {
   urn_explosive: "assets/sprites/urn_explosive.png",
   trap_plate: "assets/sprites/trap_plate.png",
   trap_active: "assets/sprites/trap_active.png",
+  bullet_player: "assets/sprites/bullet_player.png",
+  muzzle_flash: "assets/sprites/muzzle_flash.png",
+  brazier: "assets/sprites/brazier.png",
 };
 
 export const FATE_SPRITE_PATHS: Readonly<Record<FateId, string>> = {
@@ -103,9 +109,8 @@ export function bossKeyForAct(actIndex: number): SpriteKey {
 
 export function spriteKeyForEnemy(kind: string, actIndex: number): SpriteKey | undefined {
   if (kind === "boss") return bossKeyForAct(actIndex);
-  if (kind === "swarmer" || kind === "runner" || kind === "spitter" || kind === "brute" || kind === "totem" || kind === "charger" || kind === "hexer") return kind;
-  if (kind === "mini") return "swarmer"; // a splitter's offspring reads as a baby swarmer
-  return undefined; // splitter: distinct violet vector form (no sprite yet)
+  if (kind === "swarmer" || kind === "runner" || kind === "spitter" || kind === "brute" || kind === "totem" || kind === "charger" || kind === "hexer" || kind === "splitter" || kind === "mini") return kind;
+  return undefined;
 }
 
 export function weaponKeyFor(weaponId: string | null): SpriteKey {

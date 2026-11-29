@@ -83,13 +83,16 @@ export function endlessModifierFor(actIndex: number): EndlessModifier | null {
 }
 
 /** Spawn gates sit 60px inside the playable bounds the perimeter walls
- *  set (144px inset on standard arenas, 48px on boss arenas), so bursts
- *  never materialise inside the stone ring. */
+ *  set, so bursts never materialise inside the stone ring. The top
+ *  margin always uses the 144px HUD-safe top wall (boss arenas keep
+ *  their 48px sides/bottom but share the thick top). */
 export function spawnGatesFor(state: WorldState): ReadonlyArray<readonly [number, number]> {
-  const m = (state.arenaIndex === BOSS_ARENA_INDEX ? 48 : 144) + 60;
+  const side = (state.arenaIndex === BOSS_ARENA_INDEX ? 48 : 144) + 60;
+  const top = 144 + 60;
+  const bottom = ARENA_HEIGHT - side;
   return [
-    [m, m], [ARENA_WIDTH - m, m], [m, ARENA_HEIGHT - m], [ARENA_WIDTH - m, ARENA_HEIGHT - m],
-    [ARENA_WIDTH / 2, m], [ARENA_WIDTH / 2, ARENA_HEIGHT - m], [m, ARENA_HEIGHT / 2], [ARENA_WIDTH - m, ARENA_HEIGHT / 2],
+    [side, top], [ARENA_WIDTH - side, top], [side, bottom], [ARENA_WIDTH - side, bottom],
+    [ARENA_WIDTH / 2, top], [ARENA_WIDTH / 2, bottom], [side, ARENA_HEIGHT / 2], [ARENA_WIDTH - side, ARENA_HEIGHT / 2],
   ];
 }
 export const SPAWN_INTERVAL_TICKS = 40;

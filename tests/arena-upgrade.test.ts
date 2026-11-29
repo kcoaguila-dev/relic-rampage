@@ -45,19 +45,21 @@ describe("inset playable bounds (perimeter walls)", () => {
         // The first four obstacles are the perimeter ring.
         const ring = s.obstacles.slice(0, 4);
         expect(ring.every((o) => !o.destructible)).toBe(true);
-        expect(ring[0]).toMatchObject({ x: 0, y: 0, w: ARENA_WIDTH, h: inset });
+        // The top wall is always 144 (HUD safe zone), even on boss
+        // arenas whose other sides use the thinner inset.
+        expect(ring[0]).toMatchObject({ x: 0, y: 0, w: ARENA_WIDTH, h: 144 });
         expect(ring[1]).toMatchObject({ x: 0, y: ARENA_HEIGHT - inset - 24, w: ARENA_WIDTH, h: inset });
-        expect(ring[2]).toMatchObject({ x: 0, y: inset, w: inset, h: ARENA_HEIGHT - 2 * inset - 24 });
-        expect(ring[3]).toMatchObject({ x: ARENA_WIDTH - inset, y: inset, w: inset, h: ARENA_HEIGHT - 2 * inset - 24 });
+        expect(ring[2]).toMatchObject({ x: 0, y: 144, w: inset, h: ARENA_HEIGHT - inset - 24 - 144 });
+        expect(ring[3]).toMatchObject({ x: ARENA_WIDTH - inset, y: 144, w: inset, h: ARENA_HEIGHT - inset - 24 - 144 });
         for (const t of s.traps) {
           expect(t.x).toBeGreaterThanOrEqual(inset);
-          expect(t.y).toBeGreaterThanOrEqual(inset);
+          expect(t.y).toBeGreaterThanOrEqual(144); // HUD safe zone (top wall)
           expect(t.x + t.w).toBeLessThanOrEqual(ARENA_WIDTH - inset);
           expect(t.y + t.h).toBeLessThanOrEqual(ARENA_HEIGHT - inset);
         }
         for (const pad of s.runePads) {
           expect(pad.x - pad.radius).toBeGreaterThanOrEqual(inset);
-          expect(pad.y - pad.radius).toBeGreaterThanOrEqual(inset);
+          expect(pad.y - pad.radius).toBeGreaterThanOrEqual(144);
           expect(pad.x + pad.radius).toBeLessThanOrEqual(ARENA_WIDTH - inset);
           expect(pad.y + pad.radius).toBeLessThanOrEqual(ARENA_HEIGHT - inset);
         }
