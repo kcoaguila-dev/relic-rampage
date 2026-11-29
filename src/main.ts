@@ -94,6 +94,7 @@ async function boot(): Promise<void> {
   // While the title screen is open the pause card stays hidden (titleOpen is
   // declared here, driven by the title wiring further down).
   let titleOpen = true;
+  document.body.classList.add("title-open"); // hides the game chrome behind the title (CSS)
   const pauseEl = document.getElementById("pause");
   const pauseHero = document.getElementById("pause-hero") as HTMLImageElement | null;
   const setPaused = (v: boolean): void => {
@@ -210,7 +211,7 @@ async function boot(): Promise<void> {
    *  hero leads, the rest follow in default order — same order as the
    *  sprites). Shared by Solo/Co-op starts and the game-over NEW RUN. */
   const startingFatesFor = (count: number) => heroOrderIdx().slice(0, count).map((i) => HEROES[i]?.fate);
-  const closeTitle = (): void => { titleOpen = false; if (titleEl) titleEl.style.display = "none"; };
+  const closeTitle = (): void => { titleOpen = false; document.body.classList.remove("title-open"); if (titleEl) titleEl.style.display = "none"; };
   const startRun = (count: number): void => {
     if (online) { online.leave(); online = null; const sb = document.getElementById("savebar"); if (sb) sb.style.display = ""; }
     applyHeroPick();

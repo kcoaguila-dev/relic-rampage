@@ -28,7 +28,7 @@
   input[type="checkbox"],input[type="range"]{accent-color:var(--pink)}
 
   /* Title / hero select */
-  #title{position:fixed;inset:0;z-index:12;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(ellipse at 50% 30%,rgba(64,32,80,.55),rgba(8,5,18,.96) 70%);padding:20px;overflow:auto}
+  #title{position:fixed;inset:0;z-index:12;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(ellipse at 50% 30%,rgba(64,32,80,.88),rgba(8,5,18,.99) 72%);padding:20px;overflow:auto}
   .title-logo{font-weight:800;font-size:clamp(34px,6vw,60px);letter-spacing:.04em;text-align:center;line-height:1.05;text-shadow:0 4px 0 rgba(0,0,0,.55)}
   .title-logo .fire{background:linear-gradient(180deg,#ffe259,#ff7b1c 55%,#ff3d47);-webkit-background-clip:text;background-clip:text;color:transparent}
   .title-logo .steel{background:linear-gradient(180deg,#fdf6ff,#9fb4c7 60%,#5b6b7f);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -133,6 +133,33 @@
     .title-btn{padding:11px 18px;font-size:14px}
     #hud{font-size:11px}
     .kbd-hint{display:none}
+  }
+  /* While the title is open, the game chrome (HUD, online bar, save bar,
+     pills, touch buttons) stays hidden — it used to ghost through the
+     translucent title backdrop and clutter the hero select. */
+  body.title-open #hud,body.title-open #syspill,body.title-open #savebar,body.title-open #onlinebar,body.title-open #btn-dash,body.title-open #btn-nuke,body.title-open #banner,body.title-open #vignette{display:none!important}
+  /* Short viewports (a phone in landscape is only ~360-420px tall): the
+     whole title must FIT — no scrolling to reach the heroes or SOLO RUN.
+     Everything shrinks, the four hero cards stay in one row, and the fate
+     hook line drops (the in-game fate cards explain fates in full). */
+  @media (max-height:560px){
+    #title{gap:6px;padding:8px 10px;overflow:hidden;justify-content:center}
+    .title-logo{font-size:28px;margin-top:0}
+    .title-sub{font-size:11px}
+    #title-cards{flex-wrap:nowrap;gap:8px}
+    .hero-card{width:min(150px,22.5vw);padding:7px 6px 8px;border-width:2px;border-radius:12px;box-sizing:border-box}
+    .hero-tag{font-size:8.5px;top:-8px;padding:1px 7px}
+    .hero-name{font-size:12.5px}
+    .hero-img{margin:4px 0 3px}
+    .hero-img img{height:56px;width:auto}
+    .hero-weapon{font-size:9.5px}
+    .hero-startfate{font-size:8.5px;margin-top:4px}
+    .hero-hook{display:none}
+    #title-records{font-size:10.5px;line-height:1.25}
+    .title-modes{gap:8px}
+    .title-btn{padding:8px 15px;font-size:13.5px;border-radius:11px}
+    .chip{padding:4px 8px;font-size:11px}
+    .title-hint{font-size:10px;margin-bottom:0}
   }
 </style>
 </head>
