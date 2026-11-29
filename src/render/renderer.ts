@@ -285,39 +285,100 @@ export class Renderer {
       for (let y = 0; y <= ARENA_HEIGHT; y += 48) { g.moveTo(0, y); g.lineTo(ARENA_WIDTH, y); }
       g.stroke();
     }
+    // Temple perimeter framing + center landmark (render-only dressing):
+    // a stone-and-brass trim inside the arena border, soft flickering
+    // brazier glows in the corners, and a faint carved rune circle at the
+    // center — every arena feels grounded without competing with bullets.
+    g.rect(0, 0, ARENA_WIDTH, 10).fill({ color: 0x232838, alpha: 0.9 });
+    g.rect(0, ARENA_HEIGHT - 10, ARENA_WIDTH, 10).fill({ color: 0x232838, alpha: 0.9 });
+    g.rect(0, 0, 10, ARENA_HEIGHT).fill({ color: 0x232838, alpha: 0.9 });
+    g.rect(ARENA_WIDTH - 10, 0, 10, ARENA_HEIGHT).fill({ color: 0x232838, alpha: 0.9 });
+    g.rect(10, 10, ARENA_WIDTH - 20, ARENA_HEIGHT - 20).stroke({ width: 2, color: 0xc9a227, alpha: 0.45 });
+    for (const [bx, by] of [[28, 28], [ARENA_WIDTH - 28, 28], [28, ARENA_HEIGHT - 28], [ARENA_WIDTH - 28, ARENA_HEIGHT - 28]] as const) {
+      const flick = 0.85 + 0.15 * Math.sin(state.tick / 7 + bx * 0.7 + by * 1.3);
+      g.circle(bx, by, 30).fill({ color: 0xff9f1c, alpha: 0.10 * flick });
+      g.circle(bx, by, 17).fill({ color: 0xffb703, alpha: 0.16 * flick });
+      g.circle(bx, by, 5).fill({ color: 0xffd60a, alpha: 0.8 });
+    }
+    const rcx = ARENA_WIDTH / 2, rcy = ARENA_HEIGHT / 2;
+    g.circle(rcx, rcy, 185).stroke({ width: 2, color: 0xc9a227, alpha: 0.10 });
+    g.circle(rcx, rcy, 150).stroke({ width: 1, color: 0xc9a227, alpha: 0.08 });
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4 + Math.PI / 8;
+      g.moveTo(rcx + Math.cos(a) * 150, rcy + Math.sin(a) * 150).lineTo(rcx + Math.cos(a) * 185, rcy + Math.sin(a) * 185).stroke({ width: 2, color: 0xc9a227, alpha: 0.10 });
+    }
+    // Obstacles wear their sprites now (Kazuo's env sheet): stone pillar
+    // blocks for indestructible walls, crates for destructible cover, the
+    // rune urn for explosives — tiled per 48px cell over a theme-tinted
+    // backing (the art is object-shaped, so the backing keeps runs of
+    // wall reading as solid), with a 2px drop shadow under every cell.
+    // Textures missing -> the old flat-rect look, unchanged.
+    const wallTex = getSpriteTexture("tile_wall");
+    const coverTex = getSpriteTexture("tile_cover");
+    const urnTex = getSpriteTexture("urn_explosive");
     for (const o of state.obstacles) {
       const alpha = o.destructible ? 0.45 + 0.55 * (o.hp / Math.max(1, o.maxHp)) : 1;
-      g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? theme.cover : theme.wall, alpha });
-      // Pixel-art frame (bug fix 3): crisp dark-ink border + a subtle top
-      // highlight, so walls read as dressed stone instead of flat rectangles.
-      g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.9 });
-      g.rect(o.x + 2, o.y + 2, Math.max(0, o.w - 4), 3).fill({ color: 0xffffff, alpha: 0.10 });
-      // Explosive urns advertise themselves: a pulsing amber core, so the
+      const key: SpriteKey = o.explosive ? "urn_explosive" : o.destructible ? "tile_cover" : "tile_wall";
+      const tex = o.explosive ? urnTex : o.destructible ? coverTex : wallTex;
+      for (let cy = o.y; cy < o.y + o.h; cy += 48) {
+        for (let cx = o.x; cx < o.x + o.w; cx += 48) {
+          g.rect(cx + 2, cy + 3, 48, 48).fill({ color: 0x000000, alpha: 0.35 });
+        }
+      }
+      if (tex) {
+        g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? theme.cover : theme.wall, alpha: alpha * 0.55 });
+        for (let cy = o.y; cy < o.y + o.h; cy += 48) {
+          for (let cx = o.x; cx < o.x + o.w; cx += 48) {
+            const s = this.acquire(key, tex);
+            s.position.set(cx + 24, cy + 24); s.width = 48; s.height = 48; s.alpha = alpha;
+          }
+        }
+      } else {
+        g.rect(o.x, o.y, o.w, o.h).fill({ color: o.destructible ? theme.cover : theme.wall, alpha });
+        g.rect(o.x, o.y, o.w, o.h).stroke({ width: 2, color: 0x0b0d14, alpha: 0.9 });
+        g.rect(o.x + 2, o.y + 2, Math.max(0, o.w - 4), 3).fill({ color: 0xffffff, alpha: 0.10 });
+      }
+      // Explosive urns advertise themselves: a pulsing amber glow, so the
       // player can plan shots around the coming AoE.
       if (o.explosive) {
         const pulse = 0.65 + 0.35 * Math.sin(state.tick / 6);
-        g.circle(o.x + o.w / 2, o.y + o.h / 2, 7).fill({ color: 0xff9500, alpha: pulse });
-        g.circle(o.x + o.w / 2, o.y + o.h / 2, 12).stroke({ width: 2, color: 0xff9500, alpha: 0.55 * pulse });
+        this.fx.circle(o.x + o.w / 2, o.y + o.h / 2, 16).fill({ color: 0xff9500, alpha: 0.16 * pulse });
+        this.fx.circle(o.x + o.w / 2, o.y + o.h / 2, 7).fill({ color: 0xff9500, alpha: pulse });
+        this.fx.circle(o.x + o.w / 2, o.y + o.h / 2, 12).stroke({ width: 2, color: 0xff9500, alpha: 0.55 * pulse });
       }
     }
-    // Floor traps: idle plate, pulsing amber telegraph, live ember burst.
+    // Floor traps: the fire-grate plate sprite per 48px cell over a dark
+    // base; "warn" pulses it amber, "active" tints it crimson-orange and
+    // throws spike sparks on the fx layer. Untextured -> the old vector
+    // plate/telegraph look.
+    const trapTex = getSpriteTexture("trap_plate");
     for (const trap of state.traps) {
       const phase = trapPhaseAt(trap, state.tick);
+      g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0x1a1e2c, alpha: 0.85 });
+      g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 2, color: 0x39415c, alpha: 0.8 });
+      if (trapTex) {
+        for (let cy = trap.y; cy < trap.y + trap.h; cy += 48) {
+          for (let cx = trap.x; cx < trap.x + trap.w; cx += 48) {
+            const s = this.acquire("trap_plate", trapTex);
+            s.position.set(cx + 24, cy + 24); s.width = 48; s.height = 48;
+            if (phase === "warn") { s.tint = 0xffb340; s.alpha = 0.72 + 0.28 * Math.sin(state.tick / 2.5); }
+            else if (phase === "active") s.tint = 0xff7a4d;
+          }
+        }
+      }
       if (phase === "idle") {
-        g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0x1a1e2c, alpha: 0.85 });
-        g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 2, color: 0x39415c, alpha: 0.8 });
-        g.circle(trap.x + trap.w / 2, trap.y + trap.h / 2, 5).fill({ color: 0x39415c, alpha: 0.9 });
+        if (!trapTex) g.circle(trap.x + trap.w / 2, trap.y + trap.h / 2, 5).fill({ color: 0x39415c, alpha: 0.9 });
       } else if (phase === "warn") {
         const pulse = 0.22 + 0.18 * Math.sin(state.tick / 2.5);
-        g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff9500, alpha: pulse });
-        g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff9500, alpha: 0.85 });
+        this.fx.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff9500, alpha: pulse * 0.6 });
+        this.fx.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff9500, alpha: 0.85 });
       } else {
-        g.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff3b30, alpha: 0.5 });
-        g.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff3b30, alpha: 0.95 });
-        // Ember spikes: a 3x3 grid of triangles reads as "stand clear" at a glance.
+        this.fx.rect(trap.x, trap.y, trap.w, trap.h).fill({ color: 0xff3b30, alpha: 0.35 });
+        this.fx.rect(trap.x, trap.y, trap.w, trap.h).stroke({ width: 3, color: 0xff3b30, alpha: 0.95 });
+        // Spike sparks: a 3x3 grid of triangles reads as "stand clear" at a glance.
         for (let ix = 0; ix < 3; ix++) for (let iy = 0; iy < 3; iy++) {
           const cx = trap.x + 16 + ix * 32, cy = trap.y + 16 + iy * 32;
-          g.poly([cx - 8, cy + 8, cx + 8, cy + 8, cx, cy - 10]).fill({ color: 0xffd60a, alpha: 0.9 });
+          this.fx.poly([cx - 8, cy + 8, cx + 8, cy + 8, cx, cy - 10]).fill({ color: 0xffd60a, alpha: 0.9 });
         }
       }
     }
