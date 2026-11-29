@@ -6,7 +6,7 @@ import { stepCombat, stepEnemies, stepFiring, stepTraps } from "./combat.js";
 import { dropMultiplierTier, handleKillDrops, stepEconomy } from "./economy.js";
 import { buildWavePlan, stepWaveDirector } from "./waveDirector.js";
 import { stepProgression } from "./progression.js";
-import { stepVanguard } from "./fates.js";
+import { stepPhantomMarks, stepVanguard } from "./fates.js";
 import { loadArenaObstacles, loadArenaTraps } from "../data/arenas.js";
 import {
   ARENA_HEIGHT, ARENA_WIDTH, emptyInputFrame,
@@ -40,7 +40,7 @@ export function createWorld(seed: number, playerCount = 1, startingFates?: reado
     obstacles: loadArenaObstacles(0),
     traps: loadArenaTraps(0),
     pendingBurst: null,
-    wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false,
+    wavePlan: [], wavePlanIndex: 0, nextSpawnTick: 90, arenaClearedPending: false, arenaHitTaken: false,
     arenaKind: "normal", shopStock: [], shopRerolls: 0, gameOver: false, campaignWon: false, lastCheckpointAct: 0, lastSnapshot: null,
   };
   // Hero starting Fates (visual-upgrade plan): each hero enters the run with
@@ -90,6 +90,8 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
     if (!p || !inp) continue;
     stepPlayerMovement(p, inp, events, state.obstacles, state.tick, state.shared.speedMul, state.shared.dashCdMul);
   }
+  // Phantom Blast marking runs on post-move positions (dash-through = overlap while dashing).
+  stepPhantomMarks(state);
   stepFiring(state, liveInput, rng, events);
 
   // Nukes: instanced per player, shared consequences. Screen-clear, 999 damage.
@@ -120,13 +122,25 @@ export function stepWorld(state: WorldState, input: InputFrame = emptyInputFrame
   for (const ev of events) {
     if (ev.type === "ENEMY_KILLED") handleKillDrops(state, ev.x, ev.y, (n) => rng.nextInt(n), (a, b) => rng.range(a, b), ev.elite);
   }
+  // Hitless tracker: ANY hurt this tick (projectile, contact, trap, boss)
+  // voids the arena's flawless bonus. Scanned once here so every present
+  // and future damage source counts, exactly as the brief specifies.
+  for (const ev of events) if (ev.type === "PLAYER_HURT") state.arenaHitTaken = true;
   stepEconomy(state, events);
   stepProgression(state, rng, events);
   // Downed & revive rings (co-op): a downed player is revived by a teammate standing close.
   // Radius/time were 90px/180t — browser playtesters repeatedly failed to revive at
   // ~100px eyeballed distances, so both are more forgiving now.
   for (const p of state.players) {
-    if (p.hp <= 0 && !p.downed) { p.downed = true; p.reviveProgressTicks = 0; events.push({ type: "PLAYER_DOWNED", playerId: p.id }); }
+    if (p.hp <= 0 && !p.downed) {
+      // Aegis shield charge: blocks one death (the shop's promise — charges
+      // were previously granted but never consumed anywhere). One charge
+      // restores half HP with a brief grace window instead of downing.
+      if (p.shields > 0) {
+        p.shields--; p.hp = Math.ceil(p.maxHp / 2); p.iframeTicks = Math.max(p.iframeTicks, 90);
+        events.push({ type: "SHIELD_SAVED", playerId: p.id });
+      } else { p.downed = true; p.reviveProgressTicks = 0; events.push({ type: "PLAYER_DOWNED", playerId: p.id }); }
+    }
   }
   for (const p of state.players) {
     if (!p.downed) continue;

@@ -1,6 +1,7 @@
 import { Application, Container, Graphics, Sprite, Text, TilingSprite, type Texture } from "pixi.js";
 import { ARENA_HEIGHT, ARENA_WIDTH, PLAYER_RADIUS, PROJECTILE_RADIUS, TILE_SIZE, trapPhaseAt, type SimEvent, type WorldState } from "../sim/types.js";
 import { GRID_COLS as GRID_W, GRID_ROWS as GRID_H } from "../sim/flowField.js";
+import { hexerShieldTarget } from "../sim/combat.js";
 import { PALETTE, isColorblindActive } from "./palette.js";
 import { Camera } from "./camera.js";
 import { getSpriteTexture, loadSprites, playerKeyFor, spriteKeyForEnemy, spriteKeyForPickup, type SpriteKey } from "./sprites.js";
@@ -177,6 +178,7 @@ export class Renderer {
         if (en) this.spawnFloater(en.x + (Math.random() * 22 - 11), en.y - en.radius - 8, String(Math.round(e.damage)), 21, 0xffffff, 0.55);
       }
       if (e.type === "PLAYER_HURT") this.camera.addTrauma(0.45);
+      if (e.type === "BOSS_ENRAGE") { this.camera.addTrauma(0.7); this.camera.hitstop(30, now); }
       if (e.type === "PLAYER_DASH") this.camera.addTrauma(0.12);
       if (e.type === "NUKE_TRIGGERED") {
         this.camera.addTrauma(1); this.camera.hitstop(45, now);
@@ -312,18 +314,45 @@ export class Renderer {
         }
       }
     }
-    // Charger wind-up telegraphs: an amber lane toward the target hero —
-    // the dash is fast, so the read has to happen before it launches.
+    // Attack wind-up telegraphs (charger dash, spitter shot, hexer cast):
+    // a dashed crimson aim line + a "!" marker for the whole 24t wind-up —
+    // the read has to happen before the attack lands, and the line names
+    // the target (for the hexer: the ally she is about to shield, picked
+    // with the sim's own targeting rule). Plus the boss enrage aura.
+    const dashTo = (x1: number, y1: number, x2: number, y2: number, alpha: number): void => {
+      const len = Math.hypot(x2 - x1, y2 - y1); if (len < 8) return;
+      const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+      for (let d = 0; d < len; d += 24) {
+        const e2 = Math.min(len, d + 14);
+        g.moveTo(x1 + ux * d, y1 + uy * d).lineTo(x1 + ux * e2, y1 + uy * e2).stroke({ width: 2, color: 0xff2244, alpha });
+      }
+    };
+    const bang = (x: number, y: number, alpha: number): void => {
+      g.rect(x - 2.5, y - 15, 5, 13).fill({ color: 0xff2244, alpha });
+      g.circle(x, y + 3, 3).fill({ color: 0xff2244, alpha });
+    };
     for (const e of state.enemies) {
-      if (e.kind !== "charger" || e.windupTicks <= 0 || e.hp <= 0) continue;
+      if (e.kind === "boss" && e.hp > 0 && e.enrageAnnounced) {
+        const pulse = 0.3 + 0.18 * Math.sin(state.tick / 3);
+        g.circle(e.x, e.y, e.radius + 16 + 4 * Math.sin(state.tick / 3)).stroke({ width: 4, color: 0xff2244, alpha: pulse + 0.25 });
+        g.circle(e.x, e.y, e.radius + 26 + 6 * Math.sin(state.tick / 3 + 1)).stroke({ width: 2, color: 0xff2244, alpha: pulse * 0.7 });
+      }
+      if (e.windupTicks <= 0 || e.hp <= 0) continue;
+      if (e.kind !== "charger" && e.kind !== "spitter" && e.kind !== "hexer") continue;
+      const alpha = 0.55 + 0.35 * Math.sin(state.tick / 2);
+      bang(e.x, e.y - e.radius - 14, Math.min(1, alpha + 0.2));
+      if (e.kind === "hexer") {
+        const ally = hexerShieldTarget(state, e);
+        if (ally) dashTo(e.x, e.y, ally.x, ally.y, alpha);
+        continue;
+      }
       let tp = state.players[0]; let td = Number.POSITIVE_INFINITY;
       for (const p of state.players) { if (p.downed) continue; const d = Math.hypot(p.x - e.x, p.y - e.y); if (d < td) { td = d; tp = p; } }
       if (!tp) continue;
-      const len = td || 1;
-      const ux = (tp.x - e.x) / len, uy = (tp.y - e.y) / len;
-      const pulse = 0.35 + 0.3 * Math.sin(state.tick / 2);
-      g.moveTo(e.x, e.y).lineTo(e.x + ux * 560, e.y + uy * 560).stroke({ width: 26, color: 0xff9500, alpha: pulse * 0.35 });
-      g.moveTo(e.x, e.y).lineTo(e.x + ux * 560, e.y + uy * 560).stroke({ width: 3, color: 0xffd60a, alpha: pulse + 0.3 });
+      if (e.kind === "charger") {
+        const len = td || 1; const ux = (tp.x - e.x) / len, uy = (tp.y - e.y) / len;
+        dashTo(e.x, e.y, e.x + ux * 560, e.y + uy * 560, alpha);
+      } else dashTo(e.x, e.y, tp.x, tp.y, alpha);
     }
     // Spawn-gate telegraphs: amber rings counting down to the burst.
     this.telegraphs = this.telegraphs.filter((t) => state.tick < t.until);

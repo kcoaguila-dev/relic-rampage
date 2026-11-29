@@ -71,6 +71,8 @@ describe("hexer (Act 3)", () => {
     const ally = spawnEnemy(s, "swarmer", 990, 540);
     ally.hp = 10; // most-hurt ally
     stepWorld(s, emptyInputFrame(s.tick, 1));
+    expect(ally.shieldHp).toBe(0); // the cast now telegraphs first (24t wind-up)
+    for (let i = 0; i < 30 && ally.shieldHp === 0; i++) stepWorld(s, emptyInputFrame(s.tick, 1));
     expect(ally.shieldHp).toBe(45);
     expect(ally.maxShieldHp).toBeGreaterThanOrEqual(45);
   });

@@ -160,6 +160,16 @@ export function stepWaveDirector(state: WorldState, rng: Rng, events: SimEvent[]
   } else if (state.enemies.every((e) => e.hp <= 0) && !state.arenaClearedPending) {
     state.arenaClearedPending = true;
     events.push({ type: "ARENA_CLEARED", arenaIndex: state.arenaIndex });
+    // Hitless bonus: clearing without a single PLAYER_HURT pays +10 gems
+    // and +1 Aegis shield charge per hero (granted up to a cap of 3 — the
+    // game's shields are charges that block one death, not an HP pool, so
+    // the brief's "+15 Shield" lands as one charge). FLAWLESS_CLEAR drives
+    // the gold banner + chime on the render side.
+    if (!state.arenaHitTaken) {
+      state.shared.gems += 10;
+      for (const p of state.players) if (p.shields < 3) p.shields += 1;
+      events.push({ type: "FLAWLESS_CLEAR", arenaIndex: state.arenaIndex });
+    }
     triggerLootVacuum(state);
   }
 }

@@ -10,3 +10,22 @@ export const FATES: Readonly<Record<FateId, FateDef>> = FateTableSchema.parse({
   detonation: { id: "detonation", name: "Fate of Detonation", icon: "💥", description: "Your hits mark enemies; marked enemies explode on death, damaging nearby enemies.", short: "MARKED FOES EXPLODE ON DEATH" },
 }) as Readonly<Record<FateId, FateDef>>;
 export const FATE_IDS = Object.keys(FATES) as FateId[];
+
+/** Cross-Fate Duo Synergies: owning BOTH fates of a pair unlocks the named
+ *  synergy (mechanics live in sim/combat.ts, sim/fates.ts, sim/economy.ts).
+ *  Symmetric map so lookups work from either half of the pair. */
+export const FATE_SYNERGY: Readonly<Record<FateId, { partner: FateId; name: string }>> = {
+  ricochet: { partner: "chain", name: "ARC BOUNCE" },
+  chain: { partner: "ricochet", name: "ARC BOUNCE" },
+  phase: { partner: "detonation", name: "PHANTOM BLAST" },
+  detonation: { partner: "phase", name: "PHANTOM BLAST" },
+  vanguard: { partner: "greed", name: "MAGNET TURRET" },
+  greed: { partner: "vanguard", name: "MAGNET TURRET" },
+};
+
+/** The synergy name a fate would unlock for a player owning `owned`, or
+ *  null when its partner is not owned. Drives the shop's SYNERGY READY badge. */
+export function synergyNameFor(fate: FateId, owned: readonly FateId[]): string | null {
+  const syn = FATE_SYNERGY[fate];
+  return syn && owned.includes(syn.partner) ? syn.name : null;
+}

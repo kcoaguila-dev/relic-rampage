@@ -33,8 +33,13 @@ export class InputManager {
   clearTransient(): void { this.keys.clear(); this.mouseDown = false; this.stickPointerId = null; this.stickOrigin = null; this.stickCurrent = null; this.stickVec = { x: 0, y: 0 }; }
   mouseX = 0; mouseY = 0; mouseDown = false;
   // Touch (phone): single floating stick for movement + DASH/NUKE buttons.
-  // Aiming/firing is NOT device-specific — see applyAutoCombat.
   touchMode = false;
+  /** Accessibility — "Auto-Aim / Stop-to-Shoot" assist (applyAutoCombat):
+   *  aim tracks the nearest enemy and fire is gated on standing still.
+   *  null = automatic (ON for touch, OFF for desktop/gamepad twin-stick);
+   *  the pause-settings toggle stores an explicit value that wins. */
+  assistOverride: boolean | null = null;
+  assistActive(): boolean { return this.assistOverride ?? this.touchMode; }
   private stickPointerId: number | null = null;
   stickOrigin: { x: number; y: number } | null = null;
   stickCurrent: { x: number; y: number } | null = null;
@@ -80,8 +85,7 @@ export class InputManager {
     window.addEventListener("pointerup", endStick);
     window.addEventListener("pointercancel", endStick);
   }
-  /** Movement + buttons from a pad. Aim/fire are NOT read from the pad (or
-   *  any device): applyAutoCombat derives them uniformly for everyone. */
+  /** Movement + buttons from a pad (shared by both control schemes). */
   private padInto(out: PlayerInput, pad: Gamepad | null | undefined): void {
     if (!pad) return;
     const dead = (v: number): number => (Math.abs(v) < 0.18 ? 0 : v);
@@ -89,6 +93,18 @@ export class InputManager {
     out.dash = (pad.buttons[5]?.pressed ?? false) || (pad.buttons[4]?.pressed ?? false) || (pad.buttons[1]?.pressed ?? false);
     out.nuke = pad.buttons[2]?.pressed ?? false;
     out.interact = pad.buttons[3]?.pressed ?? false;
+  }
+  /** True twin-stick pad: left stick moves, right stick aims AND fires
+   *  (deflection past 0.35 = firing), triggers / A also fire. A neutral
+   *  right stick writes a zero aim, which the sim reads as "keep facing". */
+  private padIntoTwin(out: PlayerInput, pad: Gamepad | null | undefined): void {
+    this.padInto(out, pad);
+    if (!pad) return;
+    const dead = (v: number): number => (Math.abs(v) < 0.18 ? 0 : v);
+    const ax = dead(pad.axes[2] ?? 0), ay = dead(pad.axes[3] ?? 0);
+    out.aimX = ax; out.aimY = ay;
+    out.fire = Math.hypot(ax, ay) >= 0.35
+      || (pad.buttons[7]?.pressed ?? false) || (pad.buttons[6]?.pressed ?? false) || (pad.buttons[0]?.pressed ?? false);
   }
   /** Is this pad being actively used right now? Same 0.18 deadzone padInto
    *  applies, so "active" here means exactly "would produce input there". */
@@ -105,17 +121,16 @@ export class InputManager {
     return false;
   }
 
-  /** The ONE combat scheme, identical on every platform (Kazuo's call:
-   *  the phone scheme becomes the game's scheme — PC included). Devices
-   *  only MOVE their hero (and dash/nuke/interact); aiming and firing are
-   *  derived here, uniformly:
+  /** The ASSIST scheme ("Auto-Aim / Stop-to-Shoot" accessibility toggle):
+   *  default ON for touch, OFF for desktop/gamepad (which play true
+   *  twin-stick). For every assisted player, devices only MOVE their hero
+   *  (and dash/nuke/interact); aiming and firing are derived here:
    *  - aim tracks the nearest living enemy within 560px;
    *  - STOP-TO-SHOOT: fire only while the hero's own move input is (near)
    *    neutral (< 0.25). Movement is defense; damage requires committing
-   *    to a spot. Always-fire auto-aim played the game by itself — perfect
-   *    aim, perfect uptime, zero decisions — and manual mouse aim made PC
-   *    a different, easier game than the phone. Neither survives: one
-   *    ruleset, tuned once, everywhere (the survivors-like lesson).
+   *    to a spot — on a one-thumb phone this IS the proven scheme
+   *    (Archero), and it stays available on desktop as an accessibility
+   *    option for anyone who prefers it.
    *  Aim keeps tracking while moving, so fire starts the instant the
    *  player stops. With no enemy in range the hero faces its movement. */
   private applyAutoCombat(state: WorldState, frame: InputFrame): void {
@@ -135,12 +150,20 @@ export class InputManager {
   }
 
   /** Player 1 movement: keyboard (gamepad 1 can also drive P1 in 1P when it
-   *  owns the latch) or the touch stick. Players 2-4: gamepads 1-3. */
-  poll(state: WorldState): InputFrame {
+   *  owns the latch) or the touch stick. Players 2-4: gamepads 1-3.
+   *  Two control schemes, chosen by assistActive():
+   *  - TWIN-STICK (desktop/gamepad default): WASD moves while the mouse
+   *    aims and left-click fires continuously; a pad's left stick moves
+   *    while its right stick / trigger aims and fires. Move-and-shoot.
+   *  - ASSIST (touch default, optional anywhere): applyAutoCombat. */
+  poll(state: WorldState, screenToWorld?: (sx: number, sy: number) => [number, number]): InputFrame {
     const frame = emptyInputFrame(state.tick, state.players.length);
     const pads: readonly (Gamepad | null)[] = this.padsOverride ?? (typeof navigator !== "undefined" && navigator.getGamepads ? navigator.getGamepads() : []);
+    const assist = this.assistActive();
     const p0 = frame.players[0]; const player0 = state.players[0];
+    let touchP1 = false;
     if (p0 && player0 && this.touchMode) {
+      touchP1 = true;
       p0.moveX = this.stickVec.x; p0.moveY = this.stickVec.y;
       p0.dash = this.dashQueued; p0.nuke = this.nukeQueued;
       this.dashQueued = false; this.nukeQueued = false;
@@ -156,15 +179,35 @@ export class InputManager {
       p0.dash = this.keys.has("shift") || this.keys.has(" ");
       p0.nuke = this.keys.has("q");
       p0.interact = this.keys.has("e");
-      // 1P only: the pad drives P1 whenever it currently owns the latch
-      // (see the ownership update above). Co-op: P1 is KBM-only —
-      // pads[0..2] belong strictly to P2-P4 below.
-      if (!this.kbmUsed && state.players.length === 1) this.padInto(p0, pads[0]);
+      if (!this.kbmUsed && state.players.length === 1) {
+        // 1P only: the pad drives P1 whenever it currently owns the latch
+        // (see the ownership update above). Co-op: P1 is KBM-only —
+        // pads[0..2] belong strictly to P2-P4 below.
+        if (assist) this.padInto(p0, pads[0]); else this.padIntoTwin(p0, pads[0]);
+      } else if (!assist) {
+        // KBM twin-stick: the mouse aims (world-space via the renderer's
+        // converter); left button fires — movement never gates fire.
+        const [wx, wy] = screenToWorld
+          ? screenToWorld(this.mouseX, this.mouseY)
+          : [player0.x + player0.aimX * 100, player0.y + player0.aimY * 100];
+        p0.aimX = wx - player0.x; p0.aimY = wy - player0.y;
+        p0.fire = this.mouseDown;
+      }
     }
     for (let i = 1; i < frame.players.length; i++) {
-      const out = frame.players[i]; if (out) this.padInto(out, pads[i - 1]);
+      const out = frame.players[i];
+      if (out) { if (assist) this.padInto(out, pads[i - 1]); else this.padIntoTwin(out, pads[i - 1]); }
     }
-    this.applyAutoCombat(state, frame);
+    if (assist) this.applyAutoCombat(state, frame);
+    else if (touchP1 && p0 && player0) {
+      // Touch with the assist explicitly OFF: no second stick exists, so
+      // aim still tracks the nearest enemy in 560px — but fire is no
+      // longer gated on stopping (always-fire fallback).
+      let target: (typeof state.enemies)[number] | undefined; let bestD = Number.POSITIVE_INFINITY;
+      for (const e of state.enemies) { if (e.hp <= 0) continue; const d = Math.hypot(e.x - player0.x, e.y - player0.y); if (d < bestD) { bestD = d; target = e; } }
+      if (target && bestD <= 560) { p0.aimX = target.x - player0.x; p0.aimY = target.y - player0.y; p0.fire = true; }
+      else { p0.aimX = p0.moveX; p0.aimY = p0.moveY; p0.fire = false; }
+    }
     return frame;
   }
 }

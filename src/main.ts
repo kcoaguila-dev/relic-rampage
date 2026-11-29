@@ -71,23 +71,30 @@ async function boot(): Promise<void> {
   let endlessActTracked = 3;
   // Settings: screen-shake slider + colorblind palette, persisted; F3 toggles the debug overlay
   const settingsKey = "relic-rampage.settings.v1";
-  const settings = (() => { try { return JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as { shake?: number; colorblind?: boolean; muted?: boolean }; } catch { return {}; } })();
+  const settings = (() => { try { return JSON.parse(localStorage.getItem(settingsKey) ?? "{}") as { shake?: number; colorblind?: boolean; muted?: boolean; assist?: boolean }; } catch { return {}; } })();
   const shakeInput = document.getElementById("set-shake") as HTMLInputElement | null;
   const cbInput = document.getElementById("set-colorblind") as HTMLInputElement | null;
   const muteInput = document.getElementById("set-mute") as HTMLInputElement | null;
+  const assistInput = document.getElementById("set-assist") as HTMLInputElement | null;
+  // Auto-Aim assist: undefined = automatic (InputManager falls back to the
+  // device default — on for touch, off for twin-stick desktop/gamepad).
+  let assistSetting: boolean | undefined = settings.assist;
   const applySettings = (): void => {
     const shake = Math.min(100, Math.max(0, Number(shakeInput?.value ?? settings.shake ?? 100)));
     renderer.camera.shakeScale = shake / 100;
     applyPalette(cbInput?.checked ?? settings.colorblind ? "colorblind" : "default");
     synth.setMuted(muteInput?.checked ?? settings.muted ?? false);
-    try { localStorage.setItem(settingsKey, JSON.stringify({ shake, colorblind: cbInput?.checked ?? false, muted: muteInput?.checked ?? false })); } catch { /* noop */ }
+    try { localStorage.setItem(settingsKey, JSON.stringify({ shake, colorblind: cbInput?.checked ?? false, muted: muteInput?.checked ?? false, assist: assistSetting })); } catch { /* noop */ }
   };
   if (shakeInput) shakeInput.value = String(settings.shake ?? 100);
   if (cbInput) cbInput.checked = settings.colorblind ?? false;
   if (muteInput) muteInput.checked = settings.muted ?? false;
+  if (typeof settings.assist === "boolean") input.assistOverride = settings.assist;
+  if (assistInput) assistInput.checked = settings.assist ?? (typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
   shakeInput?.addEventListener("input", applySettings);
   cbInput?.addEventListener("change", applySettings);
   muteInput?.addEventListener("change", applySettings);
+  assistInput?.addEventListener("change", () => { assistSetting = assistInput.checked; input.assistOverride = assistInput.checked; applySettings(); });
   applySettings();
   window.addEventListener("keydown", (e) => { if (e.key === "F3") { e.preventDefault(); renderer.debugOverlay = !renderer.debugOverlay; } });
   // Pause overlay (Esc / P): freezes the loop and shows the chibi pause card.
@@ -293,7 +300,7 @@ async function boot(): Promise<void> {
   };
   window.__GAME_DEBUG__ = {
     getState: () => state,
-    step: (n = 1) => { const all: SimEvent[] = []; for (let i = 0; i < n; i++) all.push(...stepWorld(state, input.poll(state))); return all; },
+    step: (n = 1) => { const all: SimEvent[] = []; for (let i = 0; i < n; i++) all.push(...stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)))); return all; },
     pause: () => { setPaused(true); }, resume: () => { setPaused(false); },
     dumpSnapshot: () => toSnapshot(state), hash: () => hashWorld(state),
     spawnEnemy: (kind, x, y) => { spawnEnemy(state, kind || "swarmer", x, y); },
@@ -350,19 +357,28 @@ async function boot(): Promise<void> {
           // Online: the lockstep session owns the world; feed it player 1's
           // input and render whatever it steps (0+ ticks after a stall).
           state = online.session.state;
-          const frame = input.poll(state);
+          const frame = input.poll(state, (x, y) => renderer.screenToWorld(x, y));
           const p0 = frame.players[0];
           events = p0 ? online.tick(p0) : [];
           state = online.session.state; // a resync may have replaced the world mid-tick
         } else if (online) {
           events = []; // in the lobby — the placeholder world stays frozen
         } else {
-          events = stepWorld(state, input.poll(state));
+          events = stepWorld(state, input.poll(state, (x, y) => renderer.screenToWorld(x, y)));
         }
         renderer.handleEvents(events, now, state);
         if (events.some((e) => e.type === "PLAYER_HURT")) hurtFlash = 1;
         // Rifle fire SFX is event-adjacent: poll fire state via projectile spawn is internal; use a light tick sound only on hits/kills/dash.
         synth.handle(events, state.shared.multiplierTier);
+        // Flawless clear: gold banner (the synth plays the chime). Reuses the
+        // arena banner elements; the next arena intro resets the color.
+        if (!online && events.some((e) => e.type === "FLAWLESS_CLEAR") && bannerEl && bannerMain && bannerSub) {
+          bannerMain.textContent = "✦ FLAWLESS CLEAR ✦";
+          bannerMain.style.color = "#ffd60a";
+          bannerSub.textContent = "+10 💎 · +1 🛡 AEGIS CHARGE";
+          bannerEl.style.opacity = "1";
+          bannerShownAt = now;
+        }
         bgm.handleEvents(events); // duck the music on nukes / player hurt
         if (!online && events.some((e) => e.type === "CHECKPOINT_SAVED") && state.lastSnapshot) saveCheckpoint(state.lastSnapshot);
         acc -= FIXED_DT;
@@ -385,6 +401,7 @@ async function boot(): Promise<void> {
       if (entering && bannerEl && bannerMain && bannerSub) {
         const boss = state.arenaIndex === BOSS_ARENA_INDEX;
         const mod = endlessModifierFor(state.actIndex);
+        bannerMain.style.color = "";
         bannerMain.textContent = boss ? "⚠ FINAL ARENA ⚠" : `ACT ${state.actIndex} — ARENA ${state.arenaIndex + 1}`;
         const flavor = arenaFlavorFor(state.seed, state.actIndex, state.arenaIndex);
         bannerSub.textContent = boss ? "THE WARDEN AWAKENS" : mod ? `♾ ENDLESS — ${mod.name}` : arenaName(layoutIndexFor(state.actIndex, state.arenaIndex)).toUpperCase() + (flavor ? ` · ${FLAVOR_LABELS[flavor]}` : "");

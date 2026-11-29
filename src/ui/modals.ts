@@ -1,7 +1,7 @@
 import type { WorldState } from "../sim/types.js";
-import { FATES } from "../data/fates.js";
+import { FATES, synergyNameFor } from "../data/fates.js";
 import { ARENAS_PER_ACT } from "../sim/progression.js";
-import { rerollCost, VAULT_PRICE } from "../sim/shop.js";
+import { fateTargetPlayer, rerollCost, VAULT_PRICE } from "../sim/shop.js";
 import { getLastRunEnd, loadRecords } from "./records.js";
 import { FATE_IDS } from "../data/fates.js";
 import { fateIconImg, playerKeyFor, spriteImg } from "../render/sprites.js";
@@ -107,16 +107,20 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
         default: return { art: "❔", name: item.itemId.toUpperCase(), short: "", long: "" };
       }
     };
+    // Duo synergy badge: a fate offer that completes a pair for the hero who
+    // would receive it (the shop's fate target) gets a SYNERGY READY tag.
+    const fateTarget = fateTargetPlayer(state);
     const cards = state.shopStock.map((item, i) => {
       const a = itemArt(item);
       const afford = gems >= item.price;
       if (item.sold) {
         return `<div class="portal-card shop-card sold"><span class="cost-tag">SOLD</span><span class="portal-art">${a.art}</span><span class="fate-name">${a.name}</span><span class="fate-short">${a.short}</span></div>`;
       }
+      const synergy = item.itemId === "fate" && item.fateId && fateTarget ? synergyNameFor(item.fateId, fateTarget.fates) : null;
       return `<div class="portal-card shop-card${afford ? "" : " cant-afford"}">` +
         `<span class="cost-tag">💎 ${item.price}</span>` +
         `<button class="shop-lock" data-lock="${i}" title="Lock: keep this item (and price) for the next shop">${item.locked ? "🔒" : "🔓"}</button>` +
-        `<button class="shop-buy" data-buy="${i}"><span class="portal-art">${a.art}</span><span class="fate-name">${a.name}</span><span class="fate-short">${a.short}</span><span class="fate-long">${a.long}</span><span class="fate-num">[${i + 1}]</span></button></div>`;
+        `<button class="shop-buy" data-buy="${i}"><span class="portal-art">${a.art}</span><span class="fate-name">${a.name}</span><span class="fate-short">${a.short}</span><span class="fate-long">${a.long}</span>${synergy ? `<span class="synergy-tag">⚡ SYNERGY READY — ${synergy}</span>` : ""}<span class="fate-num">[${i + 1}]</span></button></div>`;
     }).join("");
     const rc = rerollCost(state);
     const vaultAfford = gems >= VAULT_PRICE;

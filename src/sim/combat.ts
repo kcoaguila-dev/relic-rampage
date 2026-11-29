@@ -20,6 +20,9 @@ export const SPIT_SPEED = 380;
 export const SPIT_COOLDOWN_TICKS = 150;
 export const SPIT_RANGE = 580;
 export const TOTEM_SPAWN_TICKS = 180;
+/** Shared attack wind-up (0.4s): charger dash, spitter shot and hexer cast
+ *  all telegraph for exactly this long before they land. */
+export const WINDUP_TICKS = 24;
 
 export function clampEnemyToArena(e: EnemyState): void {
   e.x = Math.min(ARENA_WIDTH - e.radius, Math.max(e.radius, e.x));
@@ -40,6 +43,8 @@ export function spawnEnemy(state: WorldState, kind: string, x: number, y: number
     markedTicks: 0,
     elite,
     dashTicks: 0, windupTicks: 0,
+    phantomMarkTicks: 0, phantomMarkBy: -1,
+    enrageAnnounced: false,
   };
   // Chargers must not inherit the spitter's 150t opening cooldown: by the
   // time it expired they would already be inside the dash's minimum range
@@ -142,6 +147,24 @@ function handleKill(state: WorldState, events: SimEvent[], e: EnemyState, owner:
   if (owner.fates.includes("detonation") && e.markedTicks > 0) {
     for (const other of [...state.enemies]) {
       if (other.id !== e.id && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= 110) damageEnemy(state, events, other, 25, owner);
+    }
+  }
+  // Phantom Blast (Phase + Detonation): a dash-through mark detonates on
+  // death as well as on expiry (the expiry path lives in stepEnemies).
+  if (e.phantomMarkTicks > 0 && e.phantomMarkBy >= 0) detonatePhantom(state, events, e);
+}
+
+export const PHANTOM_BLAST_DAMAGE = 25;
+export const PHANTOM_BLAST_RADIUS = 110;
+/** Detonate one enemy's Phantom Blast mark: Detonation's numbers (25 dmg,
+ *  110px) dealt to every OTHER living enemy in radius, credited to the
+ *  marking player. Consumes the mark first so chains cannot re-fire it. */
+export function detonatePhantom(state: WorldState, events: SimEvent[], e: EnemyState): void {
+  const owner = state.players[e.phantomMarkBy];
+  e.phantomMarkTicks = 0; e.phantomMarkBy = -1;
+  for (const other of [...state.enemies]) {
+    if (other.id !== e.id && other.hp > 0 && Math.hypot(other.x - e.x, other.y - e.y) <= PHANTOM_BLAST_RADIUS) {
+      damageEnemy(state, events, other, PHANTOM_BLAST_DAMAGE, owner);
     }
   }
 }
@@ -296,6 +319,17 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
             pr.vx = ((bestT.x - pr.x) / len) * spd2; pr.vy = ((bestT.y - pr.y) / len) * spd2;
             pr.damage = Math.max(1, Math.round(pr.damage * 0.75));
             pr.bouncesLeft--;
+            // Duo synergy — Arc Bounce (Ricochet + Chain): a bounced bullet
+            // also arcs lightning to 1 more nearby enemy (Chain's 12 dmg,
+            // single target, 190px from the enemy just hit).
+            if (owner?.fates.includes("chain")) {
+              let arcT: EnemyState | undefined; let arcD = 190;
+              for (const o of state.enemies) {
+                if (o.id === e.id || o.id === bestT.id || o.hp <= 0) continue;
+                const dd = Math.hypot(o.x - e.x, o.y - e.y); if (dd < arcD) { arcD = dd; arcT = o; }
+              }
+              if (arcT) damageEnemy(state, events, arcT, 12, owner);
+            }
           } else pr.lifeTicks = 0;
         } else pr.lifeTicks = 0;
         break;
@@ -314,10 +348,25 @@ function nearestPlayer(state: WorldState, e: EnemyState): PlayerState | undefine
   return best;
 }
 
+/** The hexer's shield target: the most-hurt living non-boss ally within
+ *  340px (lowest HP fraction). Shared by the cast logic; the renderer
+ *  mirrors this exact rule to draw the wind-up telegraph line. */
+export function hexerShieldTarget(state: WorldState, e: EnemyState): EnemyState | null {
+  let best: EnemyState | null = null; let bestFrac = 1;
+  for (const o of state.enemies) {
+    if (o.id === e.id || o.hp <= 0 || o.kind === "boss") continue;
+    if (Math.hypot(o.x - e.x, o.y - e.y) > 340) continue;
+    const frac = o.hp / o.maxHp;
+    if (frac < bestFrac) { bestFrac = frac; best = o; }
+  }
+  return best;
+}
+
 export function stepEnemies(state: WorldState, events: SimEvent[]): void {
   const { hash, scratch } = combatScratch(state);
   const enrage = enrageSpeedMultiplier(state);
   hash.rebuild(state.enemies);
+  const phantomExpiring: EnemyState[] = [];
   for (const e of state.enemies) {
     if (e.hp <= 0) continue;
     if (e.hitFlashTicks > 0) e.hitFlashTicks--;
@@ -325,12 +374,21 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
     if (e.shootCooldownTicks > 0) e.shootCooldownTicks--;
     if (e.spawnCooldownTicks > 0) e.spawnCooldownTicks--;
     if (e.markedTicks > 0) e.markedTicks--;
+    // Phantom Blast expiry: marks detonate 1.5s after the dash-through,
+    // processed after the loop so the blasts never mutate the iteration.
+    if (e.phantomMarkTicks > 0) { e.phantomMarkTicks--; if (e.phantomMarkTicks === 0 && e.phantomMarkBy >= 0) phantomExpiring.push(e); }
     const target = nearestPlayer(state, e);
 
     if (e.kind === "boss" && target) {
-      // Act-scaled fury: from Act 2 the boss fights dirtier below half HP —
-      // faster radials and splitter adds; Act 3 widens the radial to 16.
-      const fury = state.actIndex >= 2 && e.hp < e.maxHp * 0.5;
+      // Enrage: the first tick below 50% HP latches fury for EVERY act boss
+      // (it used to be Act 2+ only, and silent). The single BOSS_ENRAGE
+      // event drives the renderer's trauma + crimson aura and the sting.
+      // Fury = faster radials and splitter adds; Act 3 widens to 16 shots.
+      if (!e.enrageAnnounced && e.hp < e.maxHp * 0.5) {
+        e.enrageAnnounced = true;
+        events.push({ type: "BOSS_ENRAGE", actIndex: state.actIndex });
+      }
+      const fury = e.enrageAnnounced;
       const burstN = fury && state.actIndex >= 3 ? 16 : 12;
       // Radial burst every 4s (2.8s in fury)
       if (e.shootCooldownTicks === 0) {
@@ -385,7 +443,7 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
     let directMove = false; // charger dash integrates its own velocity
     const [fdx, fdy] = flowDirection(state.flowDistances, e.x, e.y);
     if (e.kind === "charger" && target) {
-      // Telegraphed dash: stalk -> 30t wind-up (creeping, aim line shown by
+      // Telegraphed dash: stalk -> 24t wind-up (creeping, aim line shown by
       // the renderer) -> 16t dash at 640px/s through the player's position.
       const d = Math.hypot(target.x - e.x, target.y - e.y);
       if (e.dashTicks > 0) {
@@ -408,49 +466,63 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
         }
       } else {
         moveX = fdx; moveY = fdy;
-        if (e.shootCooldownTicks === 0 && d >= 240 && d <= 560) e.windupTicks = 30;
+        if (e.shootCooldownTicks === 0 && d >= 240 && d <= 560) e.windupTicks = WINDUP_TICKS;
       }
     } else if (e.kind === "hexer" && target) {
       // Support witch: holds mid-range like a spitter, and every 4s pours a
-      // 45-point shield into the most-hurt nearby ally.
+      // 45-point shield into the most-hurt nearby ally. The cast now has a
+      // 24t telegraphed wind-up (the renderer draws her aim line to the
+      // ally), so a marked ally can be bursted down before the shield lands.
       const d = Math.hypot(target.x - e.x, target.y - e.y);
       if (d < 300) { moveX = -fdx; moveY = -fdy; }
       else if (d > 430) { moveX = fdx; moveY = fdy; }
-      if (e.spawnCooldownTicks === 0) {
-        let best: EnemyState | null = null; let bestFrac = 1;
-        for (const o of state.enemies) {
-          if (o.id === e.id || o.hp <= 0 || o.kind === "boss") continue;
-          if (Math.hypot(o.x - e.x, o.y - e.y) > 340) continue;
-          const frac = o.hp / o.maxHp;
-          if (frac < bestFrac) { bestFrac = frac; best = o; }
+      if (e.windupTicks > 0) {
+        e.windupTicks--;
+        if (e.windupTicks === 0) {
+          const best = hexerShieldTarget(state, e);
+          if (best) {
+            best.shieldHp = Math.min(120, best.shieldHp + 45);
+            if (best.maxShieldHp < best.shieldHp) best.maxShieldHp = best.shieldHp;
+          }
+          e.spawnCooldownTicks = 240;
         }
-        if (best) {
-          best.shieldHp = Math.min(120, best.shieldHp + 45);
-          if (best.maxShieldHp < best.shieldHp) best.maxShieldHp = best.shieldHp;
-        }
-        e.spawnCooldownTicks = 240;
+      } else if (e.spawnCooldownTicks === 0) {
+        // Begin the cast only when an ally is actually in reach (same
+        // no-target cadence as before: re-check after a full cycle).
+        if (hexerShieldTarget(state, e)) e.windupTicks = WINDUP_TICKS;
+        else e.spawnCooldownTicks = 240;
       }
     } else if (e.kind === "spitter" && target) {
       const d = Math.hypot(target.x - e.x, target.y - e.y);
-      if (d < 300) { moveX = -fdx; moveY = -fdy; }
-      else if (d > 430) { moveX = fdx; moveY = fdy; }
-      // else hold position and shoot
-      if (e.shootCooldownTicks === 0 && d < SPIT_RANGE) {
-        const enemyShots = state.projectiles.filter((pr) => pr.lifeTicks > 0 && !pr.friendly).length;
-        if (enemyShots < MAX_ENEMY_PROJECTILES) {
-          let slot = state.projectiles.find((pr) => pr.lifeTicks <= 0);
-          if (!slot && state.projectiles.length < MAX_PROJECTILES) {
-            slot = { id: 0, ownerId: -1, friendly: false, x: 0, y: 0, vx: 0, vy: 0, damage: 0, lifeTicks: 0, pierce: false, hitEnemyIds: [], bouncesLeft: 0 };
-            state.projectiles.push(slot);
+      if (e.windupTicks > 0) {
+        // Wind-up: rooted and aiming for 24t (the renderer draws the dashed
+        // crimson line to her target) — the reaction window to dash away
+        // or break line of sight before the shot exists.
+        e.windupTicks--;
+        if (e.windupTicks === 0) {
+          if (d < SPIT_RANGE) {
+            const enemyShots = state.projectiles.filter((pr) => pr.lifeTicks > 0 && !pr.friendly).length;
+            if (enemyShots < MAX_ENEMY_PROJECTILES) {
+              let slot = state.projectiles.find((pr) => pr.lifeTicks <= 0);
+              if (!slot && state.projectiles.length < MAX_PROJECTILES) {
+                slot = { id: 0, ownerId: -1, friendly: false, x: 0, y: 0, vx: 0, vy: 0, damage: 0, lifeTicks: 0, pierce: false, hitEnemyIds: [], bouncesLeft: 0 };
+                state.projectiles.push(slot);
+              }
+              if (slot) {
+                const len = d || 1;
+                slot.id = state.nextEntityId++; slot.ownerId = -1; slot.friendly = false;
+                slot.x = e.x; slot.y = e.y; slot.vx = ((target.x - e.x) / len) * SPIT_SPEED; slot.vy = ((target.y - e.y) / len) * SPIT_SPEED;
+                slot.damage = SPIT_DAMAGE; slot.lifeTicks = 110; slot.pierce = false; slot.hitEnemyIds = []; slot.bouncesLeft = 0;
+              }
+            }
           }
-          if (slot) {
-            const len = d || 1;
-            slot.id = state.nextEntityId++; slot.ownerId = -1; slot.friendly = false;
-            slot.x = e.x; slot.y = e.y; slot.vx = ((target.x - e.x) / len) * SPIT_SPEED; slot.vy = ((target.y - e.y) / len) * SPIT_SPEED;
-            slot.damage = SPIT_DAMAGE; slot.lifeTicks = 110; slot.pierce = false; slot.hitEnemyIds = []; slot.bouncesLeft = 0;
-          }
+          e.shootCooldownTicks = SPIT_COOLDOWN_TICKS;
         }
-        e.shootCooldownTicks = SPIT_COOLDOWN_TICKS;
+      } else {
+        if (d < 300) { moveX = -fdx; moveY = -fdy; }
+        else if (d > 430) { moveX = fdx; moveY = fdy; }
+        // else hold position; a ready spitter starts her wind-up instead of firing instantly
+        if (e.shootCooldownTicks === 0 && d < SPIT_RANGE) e.windupTicks = WINDUP_TICKS;
       }
     } else { moveX = fdx; moveY = fdy; }
 
@@ -479,5 +551,9 @@ export function stepEnemies(state: WorldState, events: SimEvent[]): void {
         events.push({ type: "PLAYER_HURT", playerId: p.id });
       }
     }
+  }
+  // Phantom Blast expiries detonate after the loop (see the decrement above).
+  for (const e of phantomExpiring) {
+    if (e.hp > 0 && e.phantomMarkBy >= 0) detonatePhantom(state, events, e);
   }
 }

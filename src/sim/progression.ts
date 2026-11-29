@@ -20,6 +20,7 @@ export function loadArena(state: WorldState, rng: Rng, events: SimEvent[]): void
   state.arenaTimeTicks = 0;
   state.flowTick = -999;
   state.arenaClearedPending = false;
+  state.arenaHitTaken = false;
   const layoutIdx = layoutIndexFor(state.actIndex, state.arenaIndex);
   state.obstacles = loadArenaObstacles(layoutIdx);
   state.traps = loadArenaTraps(layoutIdx);

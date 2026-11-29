@@ -65,25 +65,73 @@ describe("KBM / gamepad assignment", () => {
 
 import { barrelEndpoint } from "../src/render/renderer.js";
 
-describe("unified stop-to-shoot (all platforms; supersedes the old move+shoot rule)", () => {
-  it("KBM: no fire while moving even with the mouse held; fire starts on stopping, and an idle pad never suppresses it", () => {
+describe("twin-stick (desktop / gamepad default)", () => {
+  const s2w = (x: number, y: number): [number, number] => [x, y]; // identity screen->world for tests
+  function fakePadTwin(lx = 0, ly = 0, rx = 0, ry = 0, pressed: number[] = []): Gamepad {
+    const buttons = Array.from({ length: 8 }, (_, i) => ({ pressed: pressed.includes(i), value: pressed.includes(i) ? 1 : 0 }));
+    return { axes: [lx, ly, rx, ry], buttons } as unknown as Gamepad;
+  }
+  it("KBM: WASD moves while the mouse aims and left-click fires — move+shoot coexist, idle pad never suppresses", () => {
     const im = new InputManager();
     im.padsOverride = [fakePad(0, 0)]; // neutral pad plugged in (the original hijack scenario)
     const s = createWorld(1, 1);
-    spawnEnemy(s, "swarmer", 1100, 540); // in auto-aim range, east of the player
     im.pressKey("w", true); im.pressKey("d", true); im.mouseDown = true;
-    for (let i = 0; i < 120; i++) {
-      const f = im.poll(s);
+    im.mouseX = 1400; im.mouseY = 540; // cursor east of the hero (960,540)
+    for (let i = 0; i < 30; i++) {
+      const f = im.poll(s, s2w);
       expect(f.players[0]?.moveX).toBe(1);
       expect(f.players[0]?.moveY).toBe(-1);
-      expect(f.players[0]?.fire).toBe(false); // moving = not shooting, mouse held or not
+      expect(f.players[0]?.fire).toBe(true); // firing WHILE moving: the twin-stick rule
+      expect(f.players[0]?.aimX).toBeGreaterThan(0); // aim follows the mouse, east
+      expect(f.players[0]?.aimY).toBeCloseTo(0);
+    }
+    im.mouseDown = false;
+    expect(im.poll(s, s2w).players[0]?.fire).toBe(false); // click released: no fire, still moving
+  });
+  it("gamepad: left stick moves while the right stick aims and fires (move+shoot on a pad)", () => {
+    const im = new InputManager();
+    const s = createWorld(1, 1);
+    im.padsOverride = [fakePadTwin(1, 0, 0, 1)]; // move east, aim south
+    const f = im.poll(s, s2w);
+    expect(f.players[0]?.moveX).toBe(1);
+    expect(f.players[0]?.aimY).toBe(1);
+    expect(f.players[0]?.fire).toBe(true);
+    im.padsOverride = [fakePadTwin(1, 0, 0, 0)]; // right stick released: keep moving, no fire
+    const f2 = im.poll(s, s2w);
+    expect(f2.players[0]?.moveX).toBe(1);
+    expect(f2.players[0]?.fire).toBe(false);
+  });
+  it("co-op P2 pad: twin-stick too — right stick fires while the left stick moves", () => {
+    const im = new InputManager();
+    const s = createWorld(1, 2);
+    im.padsOverride = [fakePadTwin(0, 1, 1, 0)]; // P2: move south, aim+fire east
+    const f = im.poll(s, s2w);
+    expect(f.players[1]?.moveY).toBe(1);
+    expect(f.players[1]?.aimX).toBe(1);
+    expect(f.players[1]?.fire).toBe(true);
+  });
+});
+
+describe("assist mode (Auto-Aim / Stop-to-Shoot accessibility toggle)", () => {
+  it("KBM with assist ON: no fire while moving even with the mouse held; fire starts on stopping", () => {
+    const im = new InputManager();
+    im.assistOverride = true;
+    im.padsOverride = [fakePad(0, 0)];
+    const s = createWorld(1, 1);
+    spawnEnemy(s, "swarmer", 1100, 540); // in auto-aim range, east of the player
+    im.pressKey("w", true); im.pressKey("d", true); im.mouseDown = true;
+    for (let i = 0; i < 30; i++) {
+      const f = im.poll(s);
+      expect(f.players[0]?.moveX).toBe(1);
+      expect(f.players[0]?.fire).toBe(false); // moving = not shooting under assist
       expect(f.players[0]?.aimX).toBeGreaterThan(0); // aim already tracking the target
     }
     im.pressKey("w", false); im.pressKey("d", false); // stop: commit to the spot and fire
     expect(im.poll(s).players[0]?.fire).toBe(true);
   });
-  it("gamepad (co-op P2): same rule — stick neutral fires at the nearest enemy, stick pushed does not", () => {
+  it("gamepad (co-op P2) with assist ON: stick neutral fires at the nearest enemy, stick pushed does not", () => {
     const im = new InputManager();
+    im.assistOverride = true;
     const s = createWorld(1, 2);
     const p2 = s.players[1]!;
     spawnEnemy(s, "swarmer", p2.x + 140, p2.y);
@@ -96,6 +144,9 @@ describe("unified stop-to-shoot (all platforms; supersedes the old move+shoot ru
     expect(f.players[1]?.moveX).toBe(1);
     expect(f.players[1]?.fire).toBe(false);
   });
+});
+
+describe("1P device ownership latch", () => {
   it("1P: a neutral (idle) pad never takes P1 back over after KBM use", () => {
     const im = new InputManager();
     im.padsOverride = [fakePad(0, 0)]; // connected but untouched
@@ -122,6 +173,7 @@ describe("unified stop-to-shoot (all platforms; supersedes the old move+shoot ru
     expect(im.poll(s).players[0]?.moveX).toBe(-1);
   });
 });
+
 
 describe("gun barrel endpoint (regression: the death-screen line)", () => {
   it("a far-away cursor still yields a 34px barrel, not a screen-long ray", () => {
@@ -161,5 +213,23 @@ describe("touch scheme (phone)", () => {
     setStick(im, 0, 0);
     const f = im.poll(s);
     expect(f.players[0]?.fire).toBe(false);
+  });
+});
+
+describe("touch with the assist explicitly OFF", () => {
+  const setStick = (im: InputManager, x: number, y: number): void => {
+    (im as unknown as { stickVec: { x: number; y: number } }).stickVec = { x, y };
+  };
+  it("aim still tracks (no second stick exists) but fire is no longer gated on stopping", () => {
+    const im = new InputManager();
+    im.touchMode = true;
+    im.assistOverride = false;
+    const s = createWorld(7, 1);
+    spawnEnemy(s, "swarmer", 1100, 540);
+    setStick(im, 1, 0); // stick held: moving east
+    const f = im.poll(s);
+    expect(f.players[0]?.moveX).toBe(1);
+    expect(f.players[0]?.aimX).toBeGreaterThan(0);
+    expect(f.players[0]?.fire).toBe(true); // always-fire fallback
   });
 });

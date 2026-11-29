@@ -66,9 +66,13 @@ export function stepEconomy(state: WorldState, events: SimEvent[]): void {
     if (!best) { remaining.push(pk); continue; }
     // Hearts bank on the ground while the nearest player is at full HP (Vampire Survivors chicken rule).
     if (pk.kind === "heart" && best.hp >= best.maxHp && state.phase === "combat") { remaining.push(pk); continue; }
-    const magnetRadius = (best.fates.includes("greed") ? MAGNET_RADIUS * 2 : MAGNET_RADIUS) * state.shared.magnetMul;
+    let magnetRadius = (best.fates.includes("greed") ? MAGNET_RADIUS * 2 : MAGNET_RADIUS) * state.shared.magnetMul;
+    // Duo synergy — Magnet Turret (Vanguard + Greed): gems (only) are pulled
+    // from much further out and travel faster toward the duo owner.
+    const magnetTurret = pk.kind === "gem" && best.fates.includes("vanguard") && best.fates.includes("greed");
+    if (magnetTurret) magnetRadius = Math.max(magnetRadius, MAGNET_RADIUS * 2.8 * state.shared.magnetMul);
     if (vacuum || bestD < magnetRadius) {
-      const speed = vacuum ? 1100 : 640;
+      const speed = vacuum ? 1100 : magnetTurret ? 900 : 640;
       const dx = best.x - pk.x, dy = best.y - pk.y; const len = Math.hypot(dx, dy) || 1;
       pk.x += (dx / len) * speed * FIXED_DT; pk.y += (dy / len) * speed * FIXED_DT;
     }

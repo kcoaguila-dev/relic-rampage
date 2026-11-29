@@ -43,6 +43,13 @@ export interface EnemyState {
   elite: boolean;
   /** Charger behaviour state (telegraphed dash). */
   dashTicks: number; windupTicks: number;
+  /** Phantom Blast (Phase + Detonation duo): ticks left on a dash-through
+   *  mark; the enemy detonates when the mark expires OR when it dies.
+   *  phantomMarkBy = marking player id, -1 = unmarked. */
+  phantomMarkTicks: number; phantomMarkBy: number;
+  /** Boss enrage latch: set the first tick the boss is below 50% HP
+   *  (BOSS_ENRAGE fires once); fury cadence keys off this, not raw HP. */
+  enrageAnnounced: boolean;
 }
 export interface CoverState { x: number; y: number; w: number; h: number; destructible: boolean; hp: number; maxHp: number; /** Explosive relic urn: detonates in a 130px AoE when destroyed. */ explosive?: boolean; }
 
@@ -98,6 +105,9 @@ export interface WorldState {
   traps: TrapState[];
   pendingBurst: PendingBurst | null;
   wavePlan: string[]; wavePlanIndex: number; nextSpawnTick: number; arenaClearedPending: boolean;
+  /** Hitless-run tracker: set by any PLAYER_HURT this arena, reset by
+   *  loadArena. A clear with this still false pays the FLAWLESS_CLEAR bonus. */
+  arenaHitTaken: boolean;
   arenaKind: "normal" | "boss";
   /** Between-arena shop stock (4 slots) + rerolls used this visit. */
   shopStock: ShopItem[]; shopRerolls: number;
@@ -126,6 +136,9 @@ export type SimEvent =
   | { type: "NUKE_PICKED"; playerId: number }
   | { type: "SHOP_PURCHASE"; itemId: string }
   | { type: "BOSS_SPAWNED"; actIndex: number }
+  | { type: "BOSS_ENRAGE"; actIndex: number }
+  | { type: "FLAWLESS_CLEAR"; arenaIndex: number }
+  | { type: "SHIELD_SAVED"; playerId: number }
   | { type: "ACT_COMPLETED"; actIndex: number }
   | { type: "FATE_CHOSEN"; playerId: number; fate: FateId }
   | { type: "PORTAL_OPEN"; arenaIndex: number }

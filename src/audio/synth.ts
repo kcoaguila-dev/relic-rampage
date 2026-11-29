@@ -81,6 +81,9 @@ export class Synth {
         case "MULTIPLIER_DOWN": this.blip(392, 0.2, "sine", 0.6, 262); break;
         case "BASE_TIER_UP": this.blip(587, 0.12, "triangle", 0.7); this.blip(880, 0.2, "triangle", 0.7); break;
         case "BOSS_SPAWNED": this.blip(65, 0.8, "sawtooth", 0.9, 40); this.noise(0.5, 0.5); break;
+        case "BOSS_ENRAGE": this.blip(98, 0.5, "sawtooth", 0.9, 196); this.blip(65, 0.6, "sawtooth", 0.8, 49); this.noise(0.35, 0.6); break;
+        case "FLAWLESS_CLEAR": [784, 1047, 1319].forEach((f, i) => setTimeout(() => this.blip(f, 0.22, "sine", 0.65), i * 70)); break;
+        case "SHIELD_SAVED": this.blip(1180, 0.14, "square", 0.6, 880); this.blip(1560, 0.2, "sine", 0.5); break;
         case "ACT_COMPLETED": [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => this.blip(f, 0.25, "triangle", 0.7), i * 110)); break;
         case "FATE_CHOSEN": this.blip(988, 0.3, "sine", 0.7); this.blip(1319, 0.4, "sine", 0.6); break;
         case "PORTAL_OPEN": this.blip(440, 0.3, "sine", 0.5, 880); break;
