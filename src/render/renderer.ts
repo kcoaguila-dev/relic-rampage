@@ -92,6 +92,8 @@ export class Renderer {
    *  frame; null hides it. The OS cursor is hidden over the canvas, so this
    *  crosshair IS the cursor during play — the twin-stick genre norm. */
   aimReticle: { x: number; y: number } | null = null;
+  /** Transient chain-lightning bolts from CHAIN_ARC events (~8 ticks). */
+  private arcs: { x1: number; y1: number; x2: number; y2: number; ttl: number; max: number }[] = [];
   async init(parent: HTMLElement): Promise<void> {
     await this.app.init({ background: PALETTE.floor, antialias: true, resizeTo: window });
     parent.appendChild(this.app.canvas);
@@ -181,6 +183,7 @@ export class Renderer {
         const en = state.enemies.find((o) => o.id === e.enemyId);
         if (en) this.spawnFloater(en.x + (Math.random() * 22 - 11), en.y - en.radius - 8, String(Math.round(e.damage)), 21, 0xffffff, 0.55);
       }
+      if (e.type === "CHAIN_ARC") this.arcs.push({ x1: e.fromX, y1: e.fromY, x2: e.toX, y2: e.toY, ttl: 0.13, max: 0.13 });
       if (e.type === "PLAYER_HURT") this.camera.addTrauma(0.45);
       if (e.type === "BOSS_ENRAGE") { this.camera.addTrauma(0.7); this.camera.hitstop(30, now); }
       if (e.type === "PLAYER_DASH") this.camera.addTrauma(0.12);
@@ -378,6 +381,15 @@ export class Renderer {
       this.seenProjectiles.add(pr.id);
       const spd = Math.hypot(pr.vx, pr.vy) || 1;
       this.decals.push({ kind: "casing", x: pr.x - (pr.vx / spd) * 26 + (pr.vy / spd) * 8, y: pr.y - (pr.vy / spd) * 26 - (pr.vx / spd) * 8, angle: Math.atan2(pr.vy, pr.vx), seed: pr.id });
+      // Minigun signature: crisp brass muzzle sparks on each new round
+      // (1050 speed, no pierce — the base rifle is 950, the railgun pierces).
+      if (!pr.pierce && spd >= 1000 && spd <= 1100) {
+        for (let s = 0; s < 2 && this.particles.length < 260; s++) {
+          const a = Math.atan2(pr.vy, pr.vx) + (Math.random() - 0.5) * 0.9;
+          const s2 = 120 + Math.random() * 130;
+          this.particles.push({ x: pr.x, y: pr.y, vx: Math.cos(a) * s2, vy: Math.sin(a) * s2, ttl: 0.16, max: 0.16, color: s === 0 ? 0xffd60a : 0xff9f1c, size: 2 + Math.random() * 1.6 });
+        }
+      }
     }
     // Dash ghost trail (render-side history)
     for (const p of state.players) if (p.iframeTicks > 0 && p.dashTicks > 0) this.ghosts.push({ x: p.x, y: p.y, ttl: 0.25, pid: p.id });
@@ -452,13 +464,55 @@ export class Renderer {
       if (e.elite) this.fx.circle(e.x, e.y, e.radius + 8).stroke({ width: 3, color: 0xffd60a, alpha: 0.85 });
       if (e.shieldHp > 0) this.fx.circle(e.x, e.y, e.radius + 5).stroke({ width: 3, color: PALETTE.shield });
       if (e.markedTicks > 0) this.fx.circle(e.x, e.y, e.radius + 9).stroke({ width: 2, color: PALETTE.multiplier });
+      // Phantom Blast mark (Phase + Detonation): pulsing violet ring with
+      // orbiting cyan rune dots — this enemy is primed to explode.
+      if (e.phantomMarkTicks > 0) {
+        const pulse = 1 + 0.1 * Math.sin(state.tick / 5 + e.id * 1.3);
+        const rr = (e.radius + 7) * pulse;
+        this.fx.circle(e.x, e.y, rr).stroke({ width: 2, color: 0xa78bfa, alpha: 0.9 });
+        const rot = state.tick / 24 + e.id;
+        for (let k = 0; k < 4; k++) {
+          const a = rot + (k * Math.PI) / 2;
+          this.fx.circle(e.x + Math.cos(a) * rr, e.y + Math.sin(a) * rr, 2.2).fill({ color: 0x67e8f9, alpha: 0.95 });
+        }
+      }
       if (e.hp < e.maxHp) this.fx.rect(e.x - e.radius, e.y - e.radius - 10, e.radius * 2 * Math.max(0, e.hp / e.maxHp), 4).fill(PALETTE.enemy);
     }
+    // Signature heavy-weapon VFX: projectiles carry no weapon tag, so the
+    // renderer classifies them cosmetically from their ballistics — the
+    // four heavies are unmistakable (railgun 1700 speed; sawblade pierce +
+    // 34 dmg; flamethrower pierce + 520 speed; minigun 1050, no pierce).
     for (const pr of state.projectiles) {
       if (pr.lifeTicks <= 0) continue;
       if (!pr.friendly) { g.circle(pr.x, pr.y, 6).fill(PALETTE.spitter); continue; }
-      g.circle(pr.x, pr.y, 5).fill(PALETTE.player);
-      g.circle(pr.x, pr.y, 2).fill(PALETTE.playerCore);
+      const spd = Math.hypot(pr.vx, pr.vy);
+      const heavy = spd >= 1500 ? "railgun"
+        : pr.pierce && pr.damage >= 20 ? "sawblade"
+        : pr.pierce && spd <= 700 ? "flamethrower"
+        : !pr.pierce && spd >= 1000 && spd <= 1100 ? "minigun" : null;
+      if (heavy === "railgun") {
+        // Piercing cyan-white beam trail behind the slug.
+        this.fx.moveTo(pr.x - pr.vx * 0.03, pr.y - pr.vy * 0.03).lineTo(pr.x, pr.y).stroke({ width: 5, color: 0x22d3ee, alpha: 0.45 });
+        this.fx.moveTo(pr.x - pr.vx * 0.03, pr.y - pr.vy * 0.03).lineTo(pr.x, pr.y).stroke({ width: 2, color: 0xffffff, alpha: 0.9 });
+        g.circle(pr.x, pr.y, 4).fill(0xecfeff);
+      } else if (heavy === "sawblade") {
+        // Rotating notched steel disc.
+        const rot = state.tick * 0.32 + pr.id * 1.7;
+        g.circle(pr.x, pr.y, 11).fill(0x9aa7b8);
+        g.circle(pr.x, pr.y, 11).stroke({ width: 2, color: 0x4b5563 });
+        for (let k = 0; k < 8; k++) {
+          const a = rot + (k * Math.PI) / 4;
+          g.circle(pr.x + Math.cos(a) * 9.5, pr.y + Math.sin(a) * 9.5, 2.1).fill(0x374151);
+        }
+        g.circle(pr.x, pr.y, 3.4).fill(0xe5e7eb);
+      } else if (heavy === "flamethrower") {
+        // Expanding amber flame puff, fading over its 20-tick life.
+        const age = Math.min(20, Math.max(0, 20 - pr.lifeTicks));
+        g.circle(pr.x, pr.y, 6 + age * 0.85).fill({ color: age < 8 ? 0xffb703 : 0xfb8500, alpha: 0.16 + 0.4 * (pr.lifeTicks / 20) });
+      } else {
+        g.circle(pr.x, pr.y, 5).fill(PALETTE.player);
+        g.circle(pr.x, pr.y, 2).fill(PALETTE.playerCore);
+      }
     }
     const playerColors = [PALETTE.player, PALETTE.gem, PALETTE.multiplier, PALETTE.key];
     for (const p of state.players) {
@@ -518,6 +572,31 @@ export class Renderer {
       if (flashLeft > 0) {
         this.fx.circle(p.x, p.y, 26).fill({ color: 0xffffff, alpha: 0.45 * (flashLeft / 4) });
         this.playerFlash.set(p.id, flashLeft - 1);
+      }
+    }
+    // Chain lightning arcs: jagged cyan-white bolts, re-jittered every frame
+    // so they crackle, fading over ~8 ticks. moveTo first (the Pixi path
+    // rule) so no stray segment connects to a previous shape.
+    for (let i = this.arcs.length - 1; i >= 0; i--) {
+      const a = this.arcs[i]; if (!a) continue;
+      a.ttl -= dtSeconds;
+      if (a.ttl <= 0) { this.arcs.splice(i, 1); continue; }
+      const alpha = Math.min(1, (a.ttl / a.max) * 1.8);
+      const dx = a.x2 - a.x1, dy = a.y2 - a.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      const pts: [number, number][] = [[a.x1, a.y1]];
+      for (let sgm = 1; sgm <= 3; sgm++) {
+        const t = sgm / 4;
+        const off = (Math.random() * 2 - 1) * len * 0.09;
+        pts.push([a.x1 + dx * t + nx * off, a.y1 + dy * t + ny * off]);
+      }
+      pts.push([a.x2, a.y2]);
+      for (const [w, col] of [[3.5, 0x22d3ee], [1.5, 0xffffff]] as const) {
+        const p0 = pts[0] ?? [a.x1, a.y1];
+        this.fx.moveTo(p0[0], p0[1]);
+        for (let sgm = 1; sgm < pts.length; sgm++) { const p = pts[sgm]; if (p) this.fx.lineTo(p[0], p[1]); }
+        this.fx.stroke({ width: w, color: col, alpha: col === 0xffffff ? alpha : alpha * 0.55 });
       }
     }
     // Aim reticle: drawn last, on the top layer. Sizes are divided by the

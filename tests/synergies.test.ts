@@ -39,6 +39,14 @@ describe("duo synergy — Arc Bounce (Ricochet + Chain)", () => {
     for (let i = 0; i < 30 && b.hp >= b.maxHp; i++) stepWorld(s, firing(s));
     expect(b.hp).toBeLessThan(b.maxHp); // and the bounced bullet itself landed on B
   });
+  it("the Arc Bounce zap emits a CHAIN_ARC event from the hit enemy to the arc target", () => {
+    const { s, c } = setup(["ricochet", "chain"]);
+    const events: ReturnType<typeof stepWorld>[] = [];
+    for (let i = 0; i < 12 && c.hp >= c.maxHp; i++) events.push(stepWorld(s, firing(s)));
+    const arc = events.flat().find((e) => e.type === "CHAIN_ARC");
+    expect(arc).toBeDefined();
+    if (arc?.type === "CHAIN_ARC") { expect(arc.toX).toBe(c.x); expect(arc.toY).toBe(c.y); }
+  });
   it("control: Ricochet alone never arcs (C is only reachable by an arc in this window)", () => {
     const { s, c } = setup(["ricochet"]);
     for (let i = 0; i < 18; i++) stepWorld(s, firing(s)); // A still alive: bounces go A -> B only

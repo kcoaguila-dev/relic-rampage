@@ -121,6 +121,7 @@ export interface WorldState {
 
 export type SimEvent =
   | { type: "HIT_ENEMY"; enemyId: number; damage: number }
+  | { type: "CHAIN_ARC"; fromX: number; fromY: number; toX: number; toY: number }
   | { type: "ENEMY_KILLED"; enemyId: number; x: number; y: number; elite: boolean }
   | { type: "PLAYER_DASH"; playerId: number }
   | { type: "PLAYER_HURT"; playerId: number }

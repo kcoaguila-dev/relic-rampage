@@ -38,7 +38,7 @@ export function heroCardsHtml(selected: number): string {
     const clears = records.heroClears[h.key] ?? 0;
     return `<div class="hero-card${sel ? " selected" : ""}" data-hero="${i}" role="button" aria-label="${h.name}">` +
       (sel ? `<div class="hero-tag">SELECTED</div>` : "") +
-      (clears > 0 ? `<div class="hero-tag" style="left:auto;right:8px;background:linear-gradient(180deg,#ffd60a,#ff9f1c);color:#231a04">🏆 ×${clears}</div>` : "") +
+      (clears > 0 ? `<div class="hero-tag" style="left:auto;right:8px;background:linear-gradient(180deg,#ffd60a,#ff9f1c);color:#231a04">👑 CLEARED${clears > 1 ? ` ×${clears}` : ""}</div>` : "") +
       `<div class="hero-name">${h.name}</div>` +
       `<div class="hero-img">${spriteImg(h.key, 104)}</div>` +
       `<div class="hero-weapon"><span class="hero-fate">✦</span> ${h.weapon}</div>` +

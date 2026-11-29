@@ -300,7 +300,7 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
           if (owner.fates.includes("chain") && owner.hitCounter % 4 === 0) {
             const targets = state.enemies.filter((o) => o.id !== e.id && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) <= 190)
               .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y)).slice(0, 2);
-            for (const t2 of targets) { t2.markedTicks = 180; damageEnemy(state, events, t2, 12, owner); }
+            for (const t2 of targets) { t2.markedTicks = 180; events.push({ type: "CHAIN_ARC", fromX: e.x, fromY: e.y, toX: t2.x, toY: t2.y }); damageEnemy(state, events, t2, 12, owner); }
           }
         }
         const killed = e.hp <= 0;
@@ -328,7 +328,7 @@ export function stepCombat(state: WorldState, events: SimEvent[]): void {
                 if (o.id === e.id || o.id === bestT.id || o.hp <= 0) continue;
                 const dd = Math.hypot(o.x - e.x, o.y - e.y); if (dd < arcD) { arcD = dd; arcT = o; }
               }
-              if (arcT) damageEnemy(state, events, arcT, 12, owner);
+              if (arcT) { events.push({ type: "CHAIN_ARC", fromX: e.x, fromY: e.y, toX: arcT.x, toY: arcT.y }); damageEnemy(state, events, arcT, 12, owner); }
             }
           } else pr.lifeTicks = 0;
         } else pr.lifeTicks = 0;
