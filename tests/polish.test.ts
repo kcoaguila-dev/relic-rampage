@@ -107,6 +107,29 @@ describe("Phase 6 polish", () => {
     renderModal(el as unknown as HTMLElement, s, { ...base, hasCheckpoint: true });
     expect(el.innerHTML).not.toContain("RETRY ACT");
   });
+  it("shop cards an item cannot afford are marked: cant-afford class, ✗ price tag, disabled buy button", () => {
+    const s = createWorld(65, 1);
+    s.phase = "shop";
+    s.shared.gems = 10;
+    s.shopStock = [
+      { itemId: "damage", price: 45, sold: false, locked: false },
+      { itemId: "heal", price: 5, sold: false, locked: false },
+    ];
+    const actions: ModalActions = {
+      shopBuy: () => undefined, shopReroll: () => undefined, shopLock: () => undefined,
+      shopLeave: () => undefined, continueEndless: () => undefined, endRun: () => undefined,
+    };
+    const el = new FakeEl();
+    expect(renderModal(el as unknown as HTMLElement, s, actions)).toBe("shop");
+    // The 45-gem card against 10 gems: visibly unaffordable.
+    expect(el.innerHTML).toContain("shop-card cant-afford");
+    expect(el.innerHTML).toContain("✗ 💎 45");
+    expect(el.innerHTML).toContain('data-buy="0" disabled');
+    // The 5-gem card renders normally.
+    expect(el.innerHTML).toContain("💎 5");
+    expect(el.innerHTML).not.toContain("✗ 💎 5");
+    expect(el.innerHTML).toContain('data-buy="1">');
+  });
   it("HUD never throws on out-of-range bars (regression: Greed battery 140 crashed the loop, repeat(-4))", () => {
     const s = createWorld(64, 1);
     const p = s.players[0]; if (!p) throw new Error("player");

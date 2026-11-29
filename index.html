@@ -90,13 +90,14 @@
 .portal-art{font-size:46px;line-height:1.15;filter:drop-shadow(0 0 12px rgba(0,229,255,.55))}
 #modal div.portal-card{display:flex;flex-direction:column;align-items:center;gap:8px;width:218px;padding:16px 14px 14px;text-align:center;position:relative;background:linear-gradient(180deg,#352c58,#1d2230);color:var(--text);border:2px solid var(--line);border-radius:22px;box-shadow:0 4px 0 rgba(0,0,0,.5)}
 #modal div.portal-card.sold{opacity:.45}
-#modal div.portal-card.cant-afford .portal-art{filter:grayscale(.8)}
+#modal div.portal-card.cant-afford{border-color:#5b2333}
+#modal div.portal-card.cant-afford .portal-art{filter:grayscale(.85);opacity:.6}
+#modal div.portal-card.cant-afford .fate-name,#modal div.portal-card.cant-afford .fate-short,#modal div.portal-card.cant-afford .fate-long{opacity:.55}
+#modal div.portal-card.cant-afford .cost-tag{background:linear-gradient(180deg,#8c2438,#571222);color:#ffd9d9;border-color:#ff5d5d}
 #modal button.shop-buy{display:flex;flex-direction:column;align-items:center;gap:8px;background:none;border:none;box-shadow:none;padding:0;width:100%;cursor:pointer;color:inherit;font-family:inherit}
 #modal button.shop-buy:hover{border:none;box-shadow:none;transform:none}
 #modal button.shop-lock{position:absolute;top:6px;right:6px;padding:2px 7px;font-size:13px;border-radius:999px;z-index:2}
 #modal button[disabled]{opacity:.45;cursor:default}
-#modal button.cant-afford{opacity:.55}
-#modal button.cant-afford .portal-art{filter:grayscale(.8)}
 #modal button.primary-cyan{border-color:var(--cyan);box-shadow:0 4px 0 rgba(0,0,0,.5),0 0 16px rgba(0,229,255,.45)}
 #pause .card{background:linear-gradient(180deg,#2B3245 0,#1D2230 16px,#161A26 100%);border:3px solid var(--ink);outline:2px solid #c9a227;border-radius:4px;padding:22px 30px;max-width:420px;display:flex;flex-direction:column;gap:11px;align-items:center;box-shadow:0 6px 0 rgba(0,0,0,.55),inset 0 0 0 2px rgba(201,162,39,.22);color:var(--text);text-align:center}
 #pause .card h2{margin:0;font-weight:800;font-size:25px;letter-spacing:.14em;color:var(--gold);text-shadow:0 2px 0 rgba(0,0,0,.65)}

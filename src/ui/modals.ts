@@ -122,9 +122,9 @@ export function renderModal(el: HTMLElement, state: WorldState, actions: ModalAc
       }
       const synergy = item.itemId === "fate" && item.fateId && fateTarget ? synergyNameFor(item.fateId, fateTarget.fates) : null;
       return `<div class="portal-card shop-card${afford ? "" : " cant-afford"}">` +
-        `<span class="cost-tag">💎 ${item.price}</span>` +
+        `<span class="cost-tag">${afford ? "" : "✗ "}💎 ${item.price}</span>` +
         `<button class="shop-lock" data-lock="${i}" title="Lock: keep this item (and price) for the next shop">${item.locked ? "🔒" : "🔓"}</button>` +
-        `<button class="shop-buy" data-buy="${i}"><span class="portal-art">${a.art}</span><span class="fate-name">${a.name}</span><span class="fate-short">${a.short}</span><span class="fate-long">${a.long}</span>${synergy ? `<span class="synergy-tag">⚡ SYNERGY READY — ${synergy}</span>` : ""}<span class="fate-num">[${i + 1}]</span></button></div>`;
+        `<button class="shop-buy" data-buy="${i}"${afford ? "" : " disabled"}><span class="portal-art">${a.art}</span><span class="fate-name">${a.name}</span><span class="fate-short">${a.short}</span><span class="fate-long">${a.long}</span>${synergy ? `<span class="synergy-tag">⚡ SYNERGY READY — ${synergy}</span>` : ""}<span class="fate-num">[${i + 1}]</span></button></div>`;
     }).join("");
     const rc = rerollCost(state);
     const vaultAfford = gems >= VAULT_PRICE;
